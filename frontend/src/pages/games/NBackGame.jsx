@@ -96,10 +96,11 @@ export default function NBackGame() {
 
     const handleMatch = () => {
         if (phase !== "running" || index < 0 || respondedThisTrial) return;
+        if (index < n) return; // warmup trials are not scored
         setRespondedThisTrial(true);
         setResponses((prev) => {
             if (prev.some((r) => r.index === index)) return prev;
-            const isTarget = index >= n && seq[index] === seq[index - n];
+            const isTarget = seq[index] === seq[index - n];
             return [...prev, { index, match: isTarget, responded: true }];
         });
     };
@@ -116,7 +117,7 @@ export default function NBackGame() {
         return () => window.removeEventListener("keydown", onKey);
     }, [phase, index, respondedThisTrial, seq]);
 
-    const scorable = responses.filter((r) => true); // all i >= n recorded
+    const scorable = responses.filter((r) => r.index >= n);
     const hits = scorable.filter((r) => r.match && r.responded).length;
     const misses = scorable.filter((r) => r.match && !r.responded).length;
     const falseAlarms = scorable.filter(

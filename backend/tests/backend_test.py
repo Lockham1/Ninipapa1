@@ -133,6 +133,31 @@ def test_nback_session_meta_persisted(client):
     assert total == expected, f"Meta counts {total} != trials-n {expected}"
 
 
+def test_diet_recommend_llm(client):
+    """Diet AI recommendation via Claude Sonnet 4.5 (LLM credits recharged)."""
+    payload = {
+        "age": 30, "gender": "female",
+        "goals": ["focus", "memory"],
+        "dietary_restrictions": [], "current_supplements": [],
+        "sleep_hours": 7, "activity_level": "moderate",
+    }
+    r = client.post(f"{BASE_URL}/api/diet/recommend", json=payload, timeout=90)
+    assert r.status_code == 200, f"got {r.status_code}: {r.text[:400]}"
+    data = r.json()
+    for k in ("summary", "foods", "supplements", "lifestyle_tips", "warnings"):
+        assert k in data, f"missing {k} in {list(data.keys())}"
+    assert isinstance(data["foods"], list) and len(data["foods"]) > 0
+    assert isinstance(data["supplements"], list)
+    assert isinstance(data["lifestyle_tips"], list)
+    assert isinstance(data["warnings"], list)
+    # latest
+    r2 = client.get(f"{BASE_URL}/api/diet/recommend/latest")
+    assert r2.status_code == 200
+    latest = r2.json()
+    assert latest is not None
+    assert "response" in latest and "summary" in latest["response"]
+
+
 def test_cors_headers_no_credentials(client):
     """CORS regression: allow_credentials should be false (or absent)."""
     r = client.get(f"{BASE_URL}/api/", headers={"Origin": "https://example.com"})
