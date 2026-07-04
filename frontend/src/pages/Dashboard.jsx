@@ -157,7 +157,6 @@ export default function Dashboard() {
                         </Badge>
                     </div>
                     <div style={{ width: "100%", height: CHART_HEIGHT }}>
-                    <div style={{ width: "100%", height: CHART_HEIGHT }}>
                         <ResponsiveContainer>
                             <LineChart data={stats.trend_14d}>
                                 <CartesianGrid
