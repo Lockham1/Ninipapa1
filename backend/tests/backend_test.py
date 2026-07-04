@@ -259,6 +259,59 @@ def test_diet_logs_limit_capped(client):
     assert len(data) <= 500
 
 
+def test_source_single_logging_config_and_xff_key():
+    """Iteration 10: server.py must have exactly ONE logging.basicConfig, ONE logger init,
+    and a _rate_limit_key that reads x-forwarded-for."""
+    src = open("/app/backend/server.py").read()
+    assert src.count("logging.basicConfig(") == 1, "Duplicate logging.basicConfig block found"
+    assert src.count("logger = logging.getLogger(__name__)") == 1, "Duplicate logger init found"
+    assert "def _rate_limit_key(" in src, "_rate_limit_key function missing"
+    assert 'request.headers.get("x-forwarded-for")' in src or "x-forwarded-for" in src.lower(), \
+        "_rate_limit_key does not read X-Forwarded-For"
+    assert "key_func=_rate_limit_key" in src, "Limiter not wired to _rate_limit_key"
+
+
+def test_rate_limit_uses_xff_header(client):
+    """Iteration 10: rate limit key derived from X-Forwarded-For.
+    Same XFF -> gets throttled; different XFF -> fresh bucket (200/502)."""
+    # Invalid payload => 422 without consuming LLM but ALSO without hitting limiter
+    # (slowapi runs before validation? actually it runs on the endpoint call; 422 is raised
+    # by FastAPI dependency-injection BEFORE the endpoint body executes but slowapi decorator
+    # wraps the endpoint, so 422 typically bypasses the counter). We need real calls => use
+    # valid payload so limiter increments. Use unique XFF IPs to isolate from other tests.
+    payload = {
+        "age": 30, "gender": "male",
+        "goals": ["focus"], "dietary_restrictions": [], "current_supplements": [],
+        "sleep_hours": 7, "activity_level": "moderate",
+    }
+    ip_a = "203.0.113.10"
+    ip_b = "198.51.100.20"
+    codes_a = []
+    got_429_a = False
+    for i in range(7):
+        r = client.post(
+            f"{BASE_URL}/api/diet/recommend",
+            json=payload,
+            headers={"X-Forwarded-For": ip_a},
+            timeout=90,
+        )
+        codes_a.append(r.status_code)
+        if r.status_code == 429:
+            got_429_a = True
+            break
+    assert got_429_a, f"Expected 429 for saturated XFF {ip_a}, saw {codes_a}"
+
+    # Fresh bucket for different XFF
+    r2 = client.post(
+        f"{BASE_URL}/api/diet/recommend",
+        json=payload,
+        headers={"X-Forwarded-For": ip_b},
+        timeout=90,
+    )
+    assert r2.status_code in (200, 502), \
+        f"Fresh XFF {ip_b} should not be 429, got {r2.status_code}: {r2.text[:200]}"
+
+
 def test_cors_headers_no_credentials(client):
     """CORS regression: allow_credentials should be false (or absent)."""
     r = client.get(f"{BASE_URL}/api/", headers={"Origin": "https://example.com"})
