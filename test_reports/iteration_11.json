@@ -1,0 +1,21 @@
+{
+  "summary": "Iteration 11 backend-only regression after adding storage_uri=os.environ.get('REDIS_URL','memory://') to slowapi Limiter. With REDIS_URL unset (preview default) behavior is identical to iteration_10. All 19 pytest tests PASS in 347s serial run (-n 0). Includes: XFF-keyed rate-limit burst (6th of same 203.0.113.10 XFF returns 429, fresh XFF 198.51.100.20 gets clean bucket), /diet/recommend happy-path full JSON schema, 422 validation, generic 502 on LLM failure, MAX_LIST_LIMIT=500 clamp on sessions & diet-logs, full CRUD for sessions/tasks/goals/diet-logs, single logging.basicConfig source check, CORS no-credentials header check. Static source verified: server.py line 45 has storage_uri=os.environ.get('REDIS_URL', 'memory://') and requirements.txt has redis==8.0.1.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": ["/app/backend/tests/backend_test.py", "/app/test_reports/pytest/iteration_11.xml"],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "storage_uri wiring is a clean 1-line change; default 'memory://' matches slowapi's internal default so preview behavior is bit-identical to prior iterations.",
+    "redis==8.0.1 is now a hard dependency in requirements.txt even though it is unused when REDIS_URL is unset. Acceptable (small footprint), but could be made an optional extras_require if minimal-image size ever matters.",
+    "server.py is 477 lines - still under the 700-line split threshold noted in iteration_10; no new file-size concerns from this change.",
+    "No live Redis backend test was executed in this iteration (no redis-server in pod). The codepath is single-arg pass-through into slowapi's storage_uri, which slowapi itself validates at Limiter() construction — if the URI were malformed, backend startup would fail; backend restarted cleanly with the change in place, confirming the memory:// path constructs the Limiter without error."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "100%", "frontend": "N/A (backend-only per request)"},
+  "test_credentials": "None required",
+  "seed_data_creation": "None (self-cleaning TEST_ prefixed data)",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "CRITICAL: pytest.ini enforces -n 2 --dist loadscope by default. This flakes /diet/recommend rate-limit tests because two workers hit the 5/hour public-XFF bucket in parallel (reproduced this iteration: 2 failures with xdist parallel, 0 failures with -n 0 serial). Always run rate-limit-sensitive suites with `-n 0` and `sudo supervisorctl restart backend` first. Do NOT use `-p no:xdist` (errors because addopts still passes -n/--dist). Redis-backed storage_uri path was NOT live-tested; skip unless a redis-server is spun up in the pod.",
+  "rca of the issue": "First run with default xdist (-n 2 --dist loadscope) produced 2 failures on test_diet_recommend_llm and test_a_diet_recommend_happy_path (both 429). RCA: --dist loadscope pins module-level tests to a single worker but the rate-limit burst test and happy-path tests share module + share the same default XFF bucket; scheduling order under xdist put burst-consuming test earlier. Fix: rerun serially with -n 0 after clean backend restart. All 19 tests then passed. Not a product bug — test-runner concurrency artifact only."
+}

@@ -37,7 +37,13 @@ def _rate_limit_key(request):
     return get_remote_address(request)
 
 
-limiter = Limiter(key_func=_rate_limit_key)
+limiter = Limiter(
+    key_func=_rate_limit_key,
+    # In multi-replica deployments set REDIS_URL (e.g. redis://host:6379/0) to
+    # share rate-limit buckets across pods. Without it, slowapi falls back to
+    # per-process in-memory storage, which is fine for single-replica preview.
+    storage_uri=os.environ.get("REDIS_URL", "memory://"),
+)
 
 app = FastAPI(title="NeuroBoost API")
 app.state.limiter = limiter
