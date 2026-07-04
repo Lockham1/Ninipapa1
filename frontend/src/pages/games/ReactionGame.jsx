@@ -6,6 +6,12 @@ import { toast } from "sonner";
 import { useNavigate } from "react-router-dom";
 
 const TOTAL_ROUNDS = 8;
+const MIN_STIM_DELAY_MS = 900;
+const MAX_STIM_DELAY_MS = 2200;
+const FAST_RT_MS = 250; // maps to 100% accuracy
+const SLOW_RT_MS = 600; // maps to 0% accuracy
+const RT_RANGE_MS = SLOW_RT_MS - FAST_RT_MS;
+const MAX_RT_SCORE = 1500;
 
 export default function ReactionGame() {
     const [phase, setPhase] = useState("idle"); // idle | waiting | ready | done | early
@@ -28,7 +34,7 @@ export default function ReactionGame() {
     const startRound = () => {
         clearTimer();
         setPhase("waiting");
-        const delay = 900 + Math.random() * 2200;
+        const delay = MIN_STIM_DELAY_MS + Math.random() * (MAX_STIM_DELAY_MS - MIN_STIM_DELAY_MS);
         timerRef.current = setTimeout(() => {
             setShowAt(performance.now());
             setPhase("ready");
@@ -73,12 +79,15 @@ export default function ReactionGame() {
     const avg = times.length
         ? Math.round(times.reduce((s, t) => s + t, 0) / times.length)
         : 0;
-    // Accuracy: 250ms -> 100, 600ms -> 0
+    // Accuracy: FAST_RT_MS -> 100, SLOW_RT_MS -> 0
     const accuracy =
         avg > 0
-            ? Math.max(0, Math.min(100, Math.round(((600 - avg) / 350) * 100)))
+            ? Math.max(
+                  0,
+                  Math.min(100, Math.round(((SLOW_RT_MS - avg) / RT_RANGE_MS) * 100)),
+              )
             : 0;
-    const score = times.length ? Math.max(0, 1500 - avg * 2) : 0;
+    const score = times.length ? Math.max(0, MAX_RT_SCORE - avg * 2) : 0;
 
     const saveSession = async () => {
         try {
@@ -96,25 +105,20 @@ export default function ReactionGame() {
         }
     };
 
-    const surface =
-        phase === "ready"
-            ? "bg-accent text-accent-foreground"
-            : phase === "waiting"
-              ? "bg-primary/90 text-primary-foreground"
-              : phase === "early"
-                ? "bg-destructive text-destructive-foreground"
-                : "bg-muted text-foreground";
-
-    const label =
-        phase === "idle"
-            ? "Tap to begin"
-            : phase === "waiting"
-              ? "Wait for green…"
-              : phase === "ready"
-                ? "Tap now!"
-                : phase === "early"
-                  ? "Too soon. Tap to retry."
-                  : "Session complete";
+    const SURFACE_STYLES = {
+        ready: "bg-accent text-accent-foreground",
+        waiting: "bg-primary/90 text-primary-foreground",
+        early: "bg-destructive text-destructive-foreground",
+    };
+    const SURFACE_LABELS = {
+        idle: "Tap to begin",
+        waiting: "Wait for green…",
+        ready: "Tap now!",
+        early: "Too soon. Tap to retry.",
+        done: "Session complete",
+    };
+    const surface = SURFACE_STYLES[phase] ?? "bg-muted text-foreground";
+    const label = SURFACE_LABELS[phase] ?? "Session complete";
 
     return (
         <div data-testid="reaction-game" className="space-y-8">

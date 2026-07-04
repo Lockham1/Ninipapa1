@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -261,9 +261,9 @@ function RecommendationPanel({ latest, onGenerated }) {
                                     <div className="label-caps">foods</div>
                                 </div>
                                 <div className="space-y-3">
-                                    {rec.foods.map((f, i) => (
+                                    {rec.foods.map((f) => (
                                         <div
-                                            key={i}
+                                            key={f.name}
                                             className="flex items-start justify-between gap-4 pb-3 border-b border-border last:border-b-0"
                                         >
                                             <div>
@@ -292,9 +292,9 @@ function RecommendationPanel({ latest, onGenerated }) {
                                     </div>
                                 </div>
                                 <div className="space-y-3">
-                                    {rec.supplements.map((s, i) => (
+                                    {rec.supplements.map((s) => (
                                         <div
-                                            key={i}
+                                            key={s.name}
                                             className="pb-3 border-b border-border last:border-b-0"
                                         >
                                             <div className="flex items-center justify-between">
@@ -320,8 +320,8 @@ function RecommendationPanel({ latest, onGenerated }) {
                                     lifestyle tips
                                 </div>
                                 <ul className="space-y-2 text-sm">
-                                    {rec.lifestyle_tips.map((t, i) => (
-                                        <li key={i} className="flex gap-2">
+                                    {rec.lifestyle_tips.map((t) => (
+                                        <li key={t} className="flex gap-2">
                                             <span className="text-primary">
                                                 •
                                             </span>
@@ -338,8 +338,8 @@ function RecommendationPanel({ latest, onGenerated }) {
                                     warnings
                                 </div>
                                 <ul className="space-y-1 text-sm">
-                                    {rec.warnings.map((w, i) => (
-                                        <li key={i}>· {w}</li>
+                                    {rec.warnings.map((w) => (
+                                        <li key={w}>· {w}</li>
                                     ))}
                                 </ul>
                             </Card>
@@ -359,14 +359,14 @@ function LogPanel() {
     const [date, setDate] = useState(todayIso());
     const [notes, setNotes] = useState("");
 
-    const load = async () => {
+    const load = useCallback(async () => {
         const r = await api.get("/diet/logs");
         setLogs(r.data);
-    };
+    }, []);
 
     useEffect(() => {
         load();
-    }, []);
+    }, [load]);
 
     const add = async (e) => {
         e.preventDefault();

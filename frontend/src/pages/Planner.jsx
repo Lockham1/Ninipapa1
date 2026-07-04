@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -39,15 +39,14 @@ function TasksPanel() {
     const [title, setTitle] = useState("");
     const [category, setCategory] = useState("training");
 
-    const load = async () => {
+    const load = useCallback(async () => {
         const r = await api.get("/tasks", { params: { date } });
         setTasks(r.data);
-    };
+    }, [date]);
 
     useEffect(() => {
         load();
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [date]);
+    }, [load]);
 
     const add = async (e) => {
         e.preventDefault();
@@ -185,14 +184,14 @@ function GoalsPanel() {
     const [milestones, setMilestones] = useState("");
     const [targetDate, setTargetDate] = useState("");
 
-    const load = async () => {
+    const load = useCallback(async () => {
         const r = await api.get("/goals");
         setGoals(r.data);
-    };
+    }, []);
 
     useEffect(() => {
         load();
-    }, []);
+    }, [load]);
 
     const add = async (e) => {
         e.preventDefault();

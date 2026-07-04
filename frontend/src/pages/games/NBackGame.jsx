@@ -13,8 +13,13 @@ import { toast } from "sonner";
 import { useNavigate } from "react-router-dom";
 
 const GRID_SIZE = 9; // 3x3
-const TRIAL_MS = 700; // stimulus visible
-const ISI_MS = 1800; // total per trial including response window
+const STIM_VISIBLE_MS = 700; // stimulus visible
+const TRIAL_TOTAL_MS = 1800; // total per trial (stimulus + ISI)
+const TARGET_RATE = 0.3; // ~30% target trials
+const TOTAL_TRIALS = 24;
+const HIT_POINTS = 100;
+const FALSE_ALARM_PENALTY = 40;
+const MISS_PENALTY = 20;
 
 function generateSequence(nTrials, targetRate, n) {
     const seq = [];
@@ -34,7 +39,7 @@ function generateSequence(nTrials, targetRate, n) {
 
 export default function NBackGame() {
     const [n, setN] = useState(2);
-    const [trials] = useState(24);
+    const [trials] = useState(TOTAL_TRIALS);
     const [phase, setPhase] = useState("idle"); // idle | running | done
     const [seq, setSeq] = useState([]);
     const [index, setIndex] = useState(-1);
@@ -55,7 +60,7 @@ export default function NBackGame() {
 
     const start = () => {
         clearAllTimers();
-        const s = generateSequence(trials, 0.3, n);
+        const s = generateSequence(trials, TARGET_RATE, n);
         setSeq(s);
         setResponses([]);
         setIndex(-1);
@@ -74,7 +79,7 @@ export default function NBackGame() {
         setIndex(i);
         setShowing(true);
         setRespondedThisTrial(false);
-        const hideT = setTimeout(() => setShowing(false), TRIAL_MS);
+        const hideT = setTimeout(() => setShowing(false), STIM_VISIBLE_MS);
         timers.current.push(hideT);
         const nextT = setTimeout(() => {
             // Record scoring: was it a target? did user respond?
@@ -87,7 +92,7 @@ export default function NBackGame() {
                 return prev;
             });
             runTrial(i + 1, sequence);
-        }, ISI_MS);
+        }, TRIAL_TOTAL_MS);
         timers.current.push(nextT);
     };
 
@@ -124,7 +129,10 @@ export default function NBackGame() {
     ).length;
     const total = hits + misses + falseAlarms + correctRejections;
     const accuracy = total ? Math.round(((hits + correctRejections) / total) * 100) : 0;
-    const score = Math.max(0, hits * 100 - falseAlarms * 40 - misses * 20);
+    const score = Math.max(
+        0,
+        hits * HIT_POINTS - falseAlarms * FALSE_ALARM_PENALTY - misses * MISS_PENALTY,
+    );
 
     const saveSession = async () => {
         const duration = Math.round((Date.now() - startAt) / 1000);

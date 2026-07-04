@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { api, MODULES } from "@/lib/api";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -15,6 +15,21 @@ import {
 } from "recharts";
 import { Flame, TrendingUp, Target, Activity } from "lucide-react";
 import { Link } from "react-router-dom";
+
+const CHART_HEIGHT = 280;
+const AXIS_TICK = { fontSize: 11 };
+const ACCURACY_DOMAIN = [0, 100];
+const TREND_DOT = { r: 3 };
+const TREND_ACTIVE_DOT = { r: 5 };
+const BAR_RADIUS = [6, 6, 0, 0];
+const TOOLTIP_STYLE = {
+    background: "hsl(var(--card))",
+    border: "1px solid hsl(var(--border))",
+    borderRadius: 8,
+    fontSize: 12,
+};
+const AXIS_STROKE = "hsl(var(--muted-foreground))";
+const GRID_STROKE = "hsl(var(--border))";
 
 const StatCard = ({ label, value, sub, icon: Icon, tone = "primary", testId }) => (
     <div
@@ -48,18 +63,18 @@ export default function Dashboard() {
     const [stats, setStats] = useState(null);
     const [sessions, setSessions] = useState([]);
 
-    const load = async () => {
+    const load = useCallback(async () => {
         const [s, sess] = await Promise.all([
             api.get("/dashboard/stats").then((r) => r.data),
             api.get("/sessions?limit=10").then((r) => r.data),
         ]);
         setStats(s);
         setSessions(sess);
-    };
+    }, []);
 
     useEffect(() => {
         load();
-    }, []);
+    }, [load]);
 
     if (!stats) {
         return (
@@ -141,40 +156,34 @@ export default function Dashboard() {
                             {stats.avg_accuracy}% avg
                         </Badge>
                     </div>
-                    <div style={{ width: "100%", height: 280 }}>
+                    <div style={{ width: "100%", height: CHART_HEIGHT }}>
+                    <div style={{ width: "100%", height: CHART_HEIGHT }}>
                         <ResponsiveContainer>
                             <LineChart data={stats.trend_14d}>
                                 <CartesianGrid
-                                    stroke="hsl(var(--border))"
+                                    stroke={GRID_STROKE}
                                     strokeDasharray="3 3"
                                     vertical={false}
                                 />
                                 <XAxis
                                     dataKey="date"
                                     tickFormatter={(d) => d.slice(5)}
-                                    tick={{ fontSize: 11 }}
-                                    stroke="hsl(var(--muted-foreground))"
+                                    tick={AXIS_TICK}
+                                    stroke={AXIS_STROKE}
                                 />
                                 <YAxis
-                                    domain={[0, 100]}
-                                    tick={{ fontSize: 11 }}
-                                    stroke="hsl(var(--muted-foreground))"
+                                    domain={ACCURACY_DOMAIN}
+                                    tick={AXIS_TICK}
+                                    stroke={AXIS_STROKE}
                                 />
-                                <Tooltip
-                                    contentStyle={{
-                                        background: "hsl(var(--card))",
-                                        border: "1px solid hsl(var(--border))",
-                                        borderRadius: 8,
-                                        fontSize: 12,
-                                    }}
-                                />
+                                <Tooltip contentStyle={TOOLTIP_STYLE} />
                                 <Line
                                     type="monotone"
                                     dataKey="avg_accuracy"
                                     stroke="hsl(var(--chart-1))"
                                     strokeWidth={2.5}
-                                    dot={{ r: 3 }}
-                                    activeDot={{ r: 5 }}
+                                    dot={TREND_DOT}
+                                    activeDot={TREND_ACTIVE_DOT}
                                 />
                             </LineChart>
                         </ResponsiveContainer>
@@ -186,11 +195,11 @@ export default function Dashboard() {
                     <h3 className="font-display text-xl font-medium mt-1 mb-4">
                         Sessions by module
                     </h3>
-                    <div style={{ width: "100%", height: 280 }}>
+                    <div style={{ width: "100%", height: CHART_HEIGHT }}>
                         <ResponsiveContainer>
                             <BarChart data={stats.module_breakdown}>
                                 <CartesianGrid
-                                    stroke="hsl(var(--border))"
+                                    stroke={GRID_STROKE}
                                     strokeDasharray="3 3"
                                     vertical={false}
                                 />
@@ -199,26 +208,19 @@ export default function Dashboard() {
                                     tickFormatter={(m) =>
                                         MODULES[m]?.label ?? m
                                     }
-                                    tick={{ fontSize: 11 }}
-                                    stroke="hsl(var(--muted-foreground))"
+                                    tick={AXIS_TICK}
+                                    stroke={AXIS_STROKE}
                                 />
                                 <YAxis
-                                    tick={{ fontSize: 11 }}
-                                    stroke="hsl(var(--muted-foreground))"
+                                    tick={AXIS_TICK}
+                                    stroke={AXIS_STROKE}
                                     allowDecimals={false}
                                 />
-                                <Tooltip
-                                    contentStyle={{
-                                        background: "hsl(var(--card))",
-                                        border: "1px solid hsl(var(--border))",
-                                        borderRadius: 8,
-                                        fontSize: 12,
-                                    }}
-                                />
+                                <Tooltip contentStyle={TOOLTIP_STYLE} />
                                 <Bar
                                     dataKey="sessions"
                                     fill="hsl(var(--chart-3))"
-                                    radius={[6, 6, 0, 0]}
+                                    radius={BAR_RADIUS}
                                 />
                             </BarChart>
                         </ResponsiveContainer>

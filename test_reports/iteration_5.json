@@ -1,0 +1,29 @@
+{
+  "summary": "Backend regression tests all pass (6/6). Frontend is BROKEN by refactor: Dashboard.jsx has a duplicated <div style={{width:'100%',height:CHART_HEIGHT}}> opening tag at lines 159 & 160 with no matching closing </div>, causing a Babel SyntaxError ('Expected corresponding JSX closing tag for <div>' at 191:16). The entire React app fails to compile, so every route (/, /planner, /diet, /training/*) renders only the CRA compile-error overlay. No downstream UI testing was possible.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Dashboard.jsx", "issue": "Duplicate opening <div style={{width:'100%',height:CHART_HEIGHT}}> on lines 159 AND 160 without a matching </div>. Babel SyntaxError at line 191:16 ('Expected corresponding JSX closing tag for <div>'). Blocks compilation of the ENTIRE frontend.", "selector": "/app/frontend/src/pages/Dashboard.jsx:159-191", "priority": "CRITICAL"}
+    ],
+    "integration_issues": [
+      {"flow": "All frontend routes", "issue": "Every page shows CRA 'Compiled with problems' overlay; no data-testid renders. Planner/Diet/Training/Reaction/N-Back/Memory smoke tests could not be executed.", "affected_selectors": ["[data-testid='dashboard-page']", "everything"]}
+    ],
+    "design_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/backend_test.py", "/app/test_reports/pytest/pytest_results.xml"],
+  "action_items": [
+    "Delete the duplicated line 160 (or 159) in /app/frontend/src/pages/Dashboard.jsx — the trend-chart wrapper <div> is opened twice but only closed once. Fix pattern: keep a single '<div style={{ width: \"100%\", height: CHART_HEIGHT }}>' before <ResponsiveContainer> ... </ResponsiveContainer> and a single </div> before </Card>.",
+    "After fix, re-run frontend smoke tests for Dashboard, Planner (tasks+goals), Diet, ReactionGame (SURFACE_LABELS lookup), NBackGame (renamed constants), and MemoryGame."
+  ],
+  "critical_code_review_comments": [
+    "Dashboard.jsx refactor introduced a duplicate wrapper <div>; a lint/prettier pass or a quick save+HMR check would have caught it immediately.",
+    "Recommend adding a CI step: 'yarn build' as pre-merge gate to catch JSX compile failures before they reach preview."
+  ],
+  "updated_files": ["/app/backend/tests/backend_test.py"],
+  "success_rate": {"backend": "100%", "frontend": "0% (app fails to compile)"},
+  "seed_data_creation": "None (all TEST_-prefixed rows cleaned up in backend tests).",
+  "retest_needed": true,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Once main agent removes the duplicated <div> on Dashboard.jsx line 159 or 160, HMR should recompile and all routes should render. Then run the full frontend smoke suite from the review_request (Dashboard stat cards + charts, Planner task+goal CRUD w/ single-mount load, Diet log CRUD, ReactionGame SURFACE_LABELS transitions incl. 'Too soon', NBackGame ~5 trials w/ new timing consts, MemoryGame moves counter). Backend tests at /app/backend/tests/backend_test.py (6 passing).",
+  "rca of the issue": "Root cause: while extracting chart constants (CHART_HEIGHT, AXIS_TICK, TOOLTIP_STYLE), the developer accidentally duplicated the wrapper <div> line for the trend chart. Reproduction: git-blame Dashboard.jsx around line 159-160 shows two identical opening tags but only one closing </div> before </Card> on line 191. Mitigation: remove one of the duplicated lines; add 'yarn build' to CI."
+}
