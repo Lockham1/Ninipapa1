@@ -1,0 +1,84 @@
+{
+  "theme": "Light",
+  "archetype": "1 (Organic & Earthy)",
+  "typography": {
+    "headings": "Manrope",
+    "body": "IBM Plex Sans",
+    "hierarchy": {
+      "H1": "text-4xl sm:text-5xl lg:text-6xl tracking-tight font-light",
+      "H2": "text-2xl sm:text-3xl lg:text-4xl tracking-tight font-medium",
+      "H3": "text-xl sm:text-2xl font-medium",
+      "H4": "text-lg sm:text-xl font-medium",
+      "Body": "text-base leading-relaxed",
+      "Labels": "text-xs tracking-[0.2em] uppercase font-bold text-muted-foreground"
+    }
+  },
+  "colors": {
+    "background": "#F8F9F5",
+    "foreground": "#0B2B1F",
+    "card": "#FFFFFF",
+    "card_foreground": "#0B2B1F",
+    "primary": "#D96C5A",
+    "primary_foreground": "#FFFFFF",
+    "secondary": "#E5E4E0",
+    "secondary_foreground": "#0B2B1F",
+    "muted": "#F0EFEB",
+    "muted_foreground": "#64746A",
+    "accent": "#A3B19B",
+    "accent_foreground": "#0B2B1F",
+    "border": "#E2E4DE",
+    "ring": "#D96C5A",
+    "chart": [
+      "#D96C5A",
+      "#4A90E2",
+      "#A3B19B",
+      "#E2B97E",
+      "#5A6E82"
+    ]
+  },
+  "layout": {
+    "spacing_scale": "p-1, p-2, p-4, p-6, p-8, p-12, p-16",
+    "grid_strategy": "Control Room Grid (grid-cols-1 md:grid-cols-3 lg:grid-cols-4) with gap-6. Direct children only.",
+    "radius": "0.5rem (8px)",
+    "surfaces": "Flat Solid surfaces instead of Glass. Cardless or minimal 1px border. Never use generic full-screen gradients."
+  },
+  "components": {
+    "cards": "Flat background, 1px subtle border, no shadow. Hover: -translate-y-1, shadow-sm.",
+    "buttons": "Explicit text color on hover (e.g. hover:bg-primary/90 hover:text-white). Focus ring higher contrast. Primary color only for CTAs.",
+    "navigation": "Sticky/fixed header, backdrop-blur-xl bg-white/80, z-50. Nav links visible on desktop.",
+    "charts": "Accessible color-blind friendly palettes. No hover-only info (display current totals visibly).",
+    "icons": "lucide-react (default)"
+  },
+  "motion": {
+    "general": "Minimalist micro-interactions for feedback.",
+    "transitions": "transition: transform 0.2s ease, opacity 0.2s ease",
+    "accessibility": "Respect prefers-reduced-motion, add aria-hidden=true to decorative elements."
+  },
+  "accessibility": {
+    "testing": "All interactive and key informational elements MUST include a 'data-testid' attribute (kebab-case, role-based).",
+    "contrast": "Text below 18px minimum 4.5:1. Interactive 3:1."
+  },
+  "image_urls": [
+    {
+      "category": "Diet & Supplements Background",
+      "url": "https://images.pexels.com/photos/7223295/pexels-photo-7223295.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
+      "description": "Top view of fresh vegetables, suitable for organic nutrition sections."
+    },
+    {
+      "category": "Cognitive Training Graphic",
+      "url": "https://images.unsplash.com/photo-1636955779321-819753cd1741?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1MDV8MHwxfHNlYXJjaHwxfHxhYnN0cmFjdCUyMG9yZ2FuaWMlMjBzaGFwZXMlMjBwc3ljaG9sb2d5fGVufDB8fHx8MTc4MzE5NTk1MXww&ixlib=rb-4.1.0&q=85",
+      "description": "Abstract multicolored background for brain module visual covers."
+    }
+  ],
+  "instructions_to_main_agent": [
+    "Install required fonts: Manrope and IBM Plex Sans. Use them strictly per the typography hierarchy.",
+    "Update tailwind.config.js and src/index.css strictly using the color hex values provided.",
+    "Do NOT use 'Inter' font for anything.",
+    "Implement the 'Control Room Grid' for the tracking dashboard, utilizing pure CSS grid without unnecessary wrappers.",
+    "Add 'data-testid' to ALL interactive elements (e.g. data-testid='start-memory-test-button').",
+    "Build Shadcn charts using the custom accessible 'chart' color palette.",
+    "Ensure the hero/overview section displays the 'North Star Metric' (e.g., Cognitive Score) in the top-left quadrant.",
+    "Use Flat Solid surfaces for dashboard cards to avoid visual refraction of medical/health data.",
+    "Implement .js/.jsx files (not .tsx) as configured in tailwind.config.js."
+  ]
+}
