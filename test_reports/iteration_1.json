@@ -1,0 +1,46 @@
+{
+  "summary": "First-finish smoke test. Backend CRUD (sessions, tasks, goals, diet logs, dashboard/stats) all pass. Frontend loads Dashboard, Training, Planner, Diet successfully. CRITICAL: AI diet recommendation endpoint fails due to EMERGENT_LLM_KEY budget exhausted (Max budget: 0.0).",
+  "tested_scope": ["backend", "frontend", "integration"],
+  "passed": [
+    "GET /api/ returns {service:NeuroBoost,status:ok}",
+    "GET /api/dashboard/stats returns cognitive_score, streak_days, module_breakdown(3), trend_14d(14), tasks_today, tasks_done_today",
+    "POST /api/sessions works for module=memory, attention, problem_solving; GET /api/sessions lists them",
+    "POST/GET/PATCH/DELETE /api/tasks full CRUD works with date filter",
+    "POST /api/goals creates Milestone objects from string list; GET/PATCH(milestones toggle)/DELETE all work",
+    "POST/GET/DELETE /api/diet/logs full CRUD works",
+    "GET /api/diet/recommend/latest returns {} when none",
+    "Frontend Dashboard renders with stat-cognitive-score, stat-streak, stat-sessions, stat-tasks-today, chart-trend, chart-modules",
+    "nav-training routes to /training; module-attention and module-problem-solving cards visible",
+    "/training/memory shows memory-game with 16 memory-card-* buttons",
+    "/planner shows task-title-input; adding task via task-add-button creates a task-row",
+    "/diet page loads with rec-generate button and goal chips"
+  ],
+  "failed": [
+    {
+      "area": "backend / AI integration",
+      "issue": "POST /api/diet/recommend returns 502 upstream error. Backend log shows litellm BadRequestError: 'Budget has been exceeded! Current cost: 0.0, Max budget: 0.0' from Emergent LLM proxy (anthropic/claude-sonnet-4-5-20250929).",
+      "evidence": "curl POST /api/diet/recommend with valid payload returns Cloudflare 502; /var/log/supervisor/backend.err.log shows litellm.exceptions.BadRequestError: Budget has been exceeded",
+      "priority": "HIGH"
+    },
+    {
+      "area": "frontend / training hub",
+      "issue": "module-memory card not visible in initial viewport on /training (attention & problem_solving visible). Route itself works (memory game loads).",
+      "evidence": "is_visible('[data-testid=module-memory]') returned False while other two returned True",
+      "priority": "LOW"
+    },
+    {
+      "area": "frontend / dashboard charts",
+      "issue": "Recharts console warnings: 'The width(-1) and height(-1) of chart should be greater than 0' on initial render. Charts still render after data loads but produce noisy warnings.",
+      "evidence": "Console warnings captured during dashboard load",
+      "priority": "LOW"
+    }
+  ],
+  "action_items": [
+    "Refresh/top-up EMERGENT_LLM_KEY budget (Max budget currently 0.0) so /api/diet/recommend can call Claude Sonnet 4.5. Without this, the AI diet recommendation feature is completely non-functional.",
+    "Verify module-memory card is rendered on /training (may be a CSS/order or conditional render issue — quick visual inspection).",
+    "Optional: give chart ResponsiveContainer parent explicit min-height to silence Recharts width(-1)/height(-1) warnings."
+  ],
+  "success_rate": {"backend": "89% (8/9 endpoints; AI recommend blocked)", "frontend": "95% (all core flows load & respond)"},
+  "retest_needed": true,
+  "full_testing_deferred": true
+}

@@ -1,72 +1,421 @@
-from fastapi import FastAPI, APIRouter
+from fastapi import FastAPI, APIRouter, HTTPException
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
 import os
 import logging
+import json
 from pathlib import Path
-from pydantic import BaseModel, Field, ConfigDict
-from typing import List
+from pydantic import BaseModel, Field
+from typing import List, Optional, Literal
 import uuid
-from datetime import datetime, timezone
-
+from datetime import datetime, timezone, timedelta
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
 
-# MongoDB connection
+# MongoDB
 mongo_url = os.environ['MONGO_URL']
 client = AsyncIOMotorClient(mongo_url)
 db = client[os.environ['DB_NAME']]
 
-# Create the main app without a prefix
-app = FastAPI()
-
-# Create a router with the /api prefix
+app = FastAPI(title="NeuroBoost API")
 api_router = APIRouter(prefix="/api")
 
+DEMO_USER = "demo-user"
 
-# Define Models
-class StatusCheck(BaseModel):
-    model_config = ConfigDict(extra="ignore")  # Ignore MongoDB's _id field
-    
+
+def now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+# ============ Models ============
+
+class Session(BaseModel):
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    client_name: str
-    timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    user_id: str = DEMO_USER
+    module: Literal["memory", "attention", "problem_solving"]
+    score: int
+    accuracy: float = 0.0  # 0-100
+    duration_seconds: int = 0
+    meta: dict = Field(default_factory=dict)
+    created_at: str = Field(default_factory=now_iso)
 
-class StatusCheckCreate(BaseModel):
-    client_name: str
 
-# Add your routes to the router instead of directly to app
+class SessionCreate(BaseModel):
+    module: Literal["memory", "attention", "problem_solving"]
+    score: int
+    accuracy: float = 0.0
+    duration_seconds: int = 0
+    meta: dict = Field(default_factory=dict)
+
+
+class Task(BaseModel):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    user_id: str = DEMO_USER
+    title: str
+    category: Literal["training", "diet", "supplement", "sleep", "meditation", "other"] = "other"
+    scheduled_date: str  # YYYY-MM-DD
+    completed: bool = False
+    created_at: str = Field(default_factory=now_iso)
+
+
+class TaskCreate(BaseModel):
+    title: str
+    category: Literal["training", "diet", "supplement", "sleep", "meditation", "other"] = "other"
+    scheduled_date: str
+
+
+class TaskUpdate(BaseModel):
+    title: Optional[str] = None
+    category: Optional[str] = None
+    scheduled_date: Optional[str] = None
+    completed: Optional[bool] = None
+
+
+class Milestone(BaseModel):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    title: str
+    completed: bool = False
+
+
+class Goal(BaseModel):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    user_id: str = DEMO_USER
+    title: str
+    description: str = ""
+    target_date: Optional[str] = None
+    milestones: List[Milestone] = Field(default_factory=list)
+    created_at: str = Field(default_factory=now_iso)
+
+
+class GoalCreate(BaseModel):
+    title: str
+    description: str = ""
+    target_date: Optional[str] = None
+    milestones: List[str] = Field(default_factory=list)
+
+
+class GoalUpdate(BaseModel):
+    title: Optional[str] = None
+    description: Optional[str] = None
+    target_date: Optional[str] = None
+    milestones: Optional[List[Milestone]] = None
+
+
+class DietLog(BaseModel):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    user_id: str = DEMO_USER
+    item: str
+    type: Literal["food", "supplement"] = "supplement"
+    dosage: str = ""
+    logged_date: str  # YYYY-MM-DD
+    notes: str = ""
+    created_at: str = Field(default_factory=now_iso)
+
+
+class DietLogCreate(BaseModel):
+    item: str
+    type: Literal["food", "supplement"] = "supplement"
+    dosage: str = ""
+    logged_date: str
+    notes: str = ""
+
+
+class RecommendationRequest(BaseModel):
+    age: int
+    gender: str = "unspecified"
+    goals: List[str]  # e.g., ["focus", "memory", "reduce_brain_fog"]
+    dietary_restrictions: List[str] = Field(default_factory=list)
+    current_supplements: List[str] = Field(default_factory=list)
+    sleep_hours: float = 7.0
+    activity_level: Literal["low", "moderate", "high"] = "moderate"
+
+
+# ============ Sessions (Training) ============
+
+@api_router.post("/sessions", response_model=Session)
+async def create_session(payload: SessionCreate):
+    s = Session(**payload.model_dump())
+    await db.sessions.insert_one(s.model_dump())
+    return s
+
+
+@api_router.get("/sessions", response_model=List[Session])
+async def list_sessions(limit: int = 100, module: Optional[str] = None):
+    q = {"user_id": DEMO_USER}
+    if module:
+        q["module"] = module
+    docs = await db.sessions.find(q, {"_id": 0}).sort("created_at", -1).to_list(limit)
+    return [Session(**d) for d in docs]
+
+
+# ============ Tasks (Planner) ============
+
+@api_router.post("/tasks", response_model=Task)
+async def create_task(payload: TaskCreate):
+    t = Task(**payload.model_dump())
+    await db.tasks.insert_one(t.model_dump())
+    return t
+
+
+@api_router.get("/tasks", response_model=List[Task])
+async def list_tasks(date: Optional[str] = None):
+    q = {"user_id": DEMO_USER}
+    if date:
+        q["scheduled_date"] = date
+    docs = await db.tasks.find(q, {"_id": 0}).sort("scheduled_date", 1).to_list(500)
+    return [Task(**d) for d in docs]
+
+
+@api_router.patch("/tasks/{task_id}", response_model=Task)
+async def update_task(task_id: str, payload: TaskUpdate):
+    update = {k: v for k, v in payload.model_dump().items() if v is not None}
+    if not update:
+        raise HTTPException(400, "No fields to update")
+    res = await db.tasks.find_one_and_update(
+        {"id": task_id, "user_id": DEMO_USER},
+        {"$set": update},
+        return_document=True,
+        projection={"_id": 0},
+    )
+    if not res:
+        raise HTTPException(404, "Task not found")
+    return Task(**res)
+
+
+@api_router.delete("/tasks/{task_id}")
+async def delete_task(task_id: str):
+    r = await db.tasks.delete_one({"id": task_id, "user_id": DEMO_USER})
+    if r.deleted_count == 0:
+        raise HTTPException(404, "Task not found")
+    return {"ok": True}
+
+
+# ============ Goals ============
+
+@api_router.post("/goals", response_model=Goal)
+async def create_goal(payload: GoalCreate):
+    milestones = [Milestone(title=m) for m in payload.milestones]
+    g = Goal(
+        title=payload.title,
+        description=payload.description,
+        target_date=payload.target_date,
+        milestones=milestones,
+    )
+    await db.goals.insert_one(g.model_dump())
+    return g
+
+
+@api_router.get("/goals", response_model=List[Goal])
+async def list_goals():
+    docs = await db.goals.find({"user_id": DEMO_USER}, {"_id": 0}).sort("created_at", -1).to_list(200)
+    return [Goal(**d) for d in docs]
+
+
+@api_router.patch("/goals/{goal_id}", response_model=Goal)
+async def update_goal(goal_id: str, payload: GoalUpdate):
+    update = {}
+    data = payload.model_dump()
+    for k in ("title", "description", "target_date"):
+        if data.get(k) is not None:
+            update[k] = data[k]
+    if data.get("milestones") is not None:
+        update["milestones"] = [m if isinstance(m, dict) else m.model_dump() for m in data["milestones"]]
+    if not update:
+        raise HTTPException(400, "No fields to update")
+    res = await db.goals.find_one_and_update(
+        {"id": goal_id, "user_id": DEMO_USER},
+        {"$set": update},
+        return_document=True,
+        projection={"_id": 0},
+    )
+    if not res:
+        raise HTTPException(404, "Goal not found")
+    return Goal(**res)
+
+
+@api_router.delete("/goals/{goal_id}")
+async def delete_goal(goal_id: str):
+    r = await db.goals.delete_one({"id": goal_id, "user_id": DEMO_USER})
+    if r.deleted_count == 0:
+        raise HTTPException(404, "Goal not found")
+    return {"ok": True}
+
+
+# ============ Diet & Supplements ============
+
+@api_router.post("/diet/logs", response_model=DietLog)
+async def create_diet_log(payload: DietLogCreate):
+    d = DietLog(**payload.model_dump())
+    await db.diet_logs.insert_one(d.model_dump())
+    return d
+
+
+@api_router.get("/diet/logs", response_model=List[DietLog])
+async def list_diet_logs(limit: int = 200):
+    docs = await db.diet_logs.find({"user_id": DEMO_USER}, {"_id": 0}).sort("created_at", -1).to_list(limit)
+    return [DietLog(**d) for d in docs]
+
+
+@api_router.delete("/diet/logs/{log_id}")
+async def delete_diet_log(log_id: str):
+    r = await db.diet_logs.delete_one({"id": log_id, "user_id": DEMO_USER})
+    if r.deleted_count == 0:
+        raise HTTPException(404, "Log not found")
+    return {"ok": True}
+
+
+@api_router.post("/diet/recommend")
+async def diet_recommend(req: RecommendationRequest):
+    """Use Claude Sonnet 4.5 to generate personalized diet/supplement recommendations."""
+    from emergentintegrations.llm.chat import LlmChat, UserMessage
+
+    api_key = os.environ.get("EMERGENT_LLM_KEY")
+    if not api_key:
+        raise HTTPException(500, "LLM key not configured")
+
+    system = (
+        "You are a licensed clinical nutritionist and cognitive-neuroscience researcher. "
+        "Generate practical, evidence-informed brain-boosting recommendations. "
+        "Return STRICTLY valid JSON matching this schema (no markdown, no code fences): "
+        '{"summary": str, "foods": [{"name": str, "reason": str, "serving": str}], '
+        '"supplements": [{"name": str, "dosage": str, "reason": str, "timing": str}], '
+        '"lifestyle_tips": [str], "warnings": [str]}. '
+        "Include 5 foods, 4 supplements, 3-5 tips, and any warnings for stated restrictions."
+    )
+    prompt = json.dumps(req.model_dump())
+
+    chat = LlmChat(
+        api_key=api_key,
+        session_id=f"diet-{uuid.uuid4()}",
+        system_message=system,
+    ).with_model("anthropic", "claude-sonnet-4-5-20250929")
+
+    try:
+        raw = await chat.send_message(UserMessage(text=prompt))
+    except Exception as e:
+        logger.exception("LLM failure")
+        raise HTTPException(502, f"LLM error: {e}")
+
+    text = raw if isinstance(raw, str) else str(raw)
+    # Strip potential code fences just in case
+    text = text.strip()
+    if text.startswith("```"):
+        text = text.strip("`")
+        if text.lower().startswith("json"):
+            text = text[4:]
+    text = text.strip()
+
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError:
+        # As a fallback, wrap raw text
+        data = {
+            "summary": text[:400],
+            "foods": [],
+            "supplements": [],
+            "lifestyle_tips": [],
+            "warnings": ["Model returned non-JSON output; showing raw summary."],
+        }
+
+    # Persist last recommendation
+    doc = {
+        "id": str(uuid.uuid4()),
+        "user_id": DEMO_USER,
+        "request": req.model_dump(),
+        "response": data,
+        "created_at": now_iso(),
+    }
+    await db.diet_recs.insert_one(doc)
+    return {"id": doc["id"], **data}
+
+
+@api_router.get("/diet/recommend/latest")
+async def latest_recommendation():
+    doc = await db.diet_recs.find_one(
+        {"user_id": DEMO_USER}, {"_id": 0}, sort=[("created_at", -1)]
+    )
+    return doc or {}
+
+
+# ============ Dashboard Stats ============
+
+@api_router.get("/dashboard/stats")
+async def dashboard_stats():
+    all_sessions = await db.sessions.find(
+        {"user_id": DEMO_USER}, {"_id": 0}
+    ).sort("created_at", 1).to_list(2000)
+
+    total_sessions = len(all_sessions)
+    total_score = sum(s.get("score", 0) for s in all_sessions)
+    avg_accuracy = round(
+        sum(s.get("accuracy", 0) for s in all_sessions) / total_sessions, 1
+    ) if total_sessions else 0.0
+
+    # Cognitive Score: weighted composite (0-100)
+    by_module = {"memory": [], "attention": [], "problem_solving": []}
+    for s in all_sessions:
+        if s["module"] in by_module:
+            by_module[s["module"]].append(s.get("accuracy", 0))
+    module_avgs = {k: (sum(v) / len(v) if v else 0) for k, v in by_module.items()}
+    cognitive_score = round(sum(module_avgs.values()) / 3, 1)
+
+    # Streak (consecutive days with at least one session)
+    days = sorted({s["created_at"][:10] for s in all_sessions}, reverse=True)
+    streak = 0
+    today = datetime.now(timezone.utc).date()
+    for i, d in enumerate(days):
+        expected = (today - timedelta(days=i)).isoformat()
+        if d == expected:
+            streak += 1
+        else:
+            break
+
+    # Score trend last 14 days
+    trend_map = {}
+    for s in all_sessions:
+        day = s["created_at"][:10]
+        trend_map.setdefault(day, []).append(s.get("accuracy", 0))
+    last_14 = []
+    for i in range(13, -1, -1):
+        day = (today - timedelta(days=i)).isoformat()
+        vals = trend_map.get(day, [])
+        last_14.append({
+            "date": day,
+            "avg_accuracy": round(sum(vals) / len(vals), 1) if vals else 0,
+            "sessions": len(vals),
+        })
+
+    # Module completion (sessions per module)
+    module_counts = [
+        {"module": k, "sessions": len(v), "avg_accuracy": round(sum(v) / len(v), 1) if v else 0}
+        for k, v in by_module.items()
+    ]
+
+    # Tasks completion today
+    today_iso = today.isoformat()
+    tasks_today = await db.tasks.count_documents({"user_id": DEMO_USER, "scheduled_date": today_iso})
+    tasks_done_today = await db.tasks.count_documents({"user_id": DEMO_USER, "scheduled_date": today_iso, "completed": True})
+
+    return {
+        "cognitive_score": cognitive_score,
+        "total_sessions": total_sessions,
+        "total_score": total_score,
+        "avg_accuracy": avg_accuracy,
+        "streak_days": streak,
+        "module_breakdown": module_counts,
+        "trend_14d": last_14,
+        "tasks_today": tasks_today,
+        "tasks_done_today": tasks_done_today,
+    }
+
+
 @api_router.get("/")
 async def root():
-    return {"message": "Hello World"}
+    return {"service": "NeuroBoost", "status": "ok"}
 
-@api_router.post("/status", response_model=StatusCheck)
-async def create_status_check(input: StatusCheckCreate):
-    status_dict = input.model_dump()
-    status_obj = StatusCheck(**status_dict)
-    
-    # Convert to dict and serialize datetime to ISO string for MongoDB
-    doc = status_obj.model_dump()
-    doc['timestamp'] = doc['timestamp'].isoformat()
-    
-    _ = await db.status_checks.insert_one(doc)
-    return status_obj
 
-@api_router.get("/status", response_model=List[StatusCheck])
-async def get_status_checks():
-    # Exclude MongoDB's _id field from the query results
-    status_checks = await db.status_checks.find({}, {"_id": 0}).to_list(1000)
-    
-    # Convert ISO string timestamps back to datetime objects
-    for check in status_checks:
-        if isinstance(check['timestamp'], str):
-            check['timestamp'] = datetime.fromisoformat(check['timestamp'])
-    
-    return status_checks
-
-# Include the router in the main app
 app.include_router(api_router)
 
 app.add_middleware(
@@ -77,12 +426,12 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Configure logging
 logging.basicConfig(
     level=logging.INFO,
     format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
 )
 logger = logging.getLogger(__name__)
+
 
 @app.on_event("shutdown")
 async def shutdown_db_client():
