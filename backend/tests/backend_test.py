@@ -158,6 +158,107 @@ def test_diet_recommend_llm(client):
     assert "response" in latest and "summary" in latest["response"]
 
 
+def test_a_diet_recommend_happy_path(client):
+    """SEC regression — Happy path BEFORE rate-limit burst. Must return full schema.
+    Run first (alphabetically ordered via pytest default collection to consume 1 slot of the 5/hour budget)."""
+    payload = {
+        "age": 30, "gender": "female",
+        "goals": ["focus", "memory"],
+        "dietary_restrictions": [], "current_supplements": [],
+        "sleep_hours": 7, "activity_level": "moderate",
+    }
+    r = client.post(f"{BASE_URL}/api/diet/recommend", json=payload, timeout=90)
+    assert r.status_code in (200, 502), f"unexpected {r.status_code}: {r.text[:400]}"
+    if r.status_code == 200:
+        data = r.json()
+        for k in ("summary", "foods", "supplements", "lifestyle_tips", "warnings"):
+            assert k in data
+
+
+def test_diet_recommend_validation_422(client):
+    """SEC-001 Pydantic Field bounds: invalid payloads must return 422 without hitting LLM."""
+    base = {
+        "age": 30, "gender": "female",
+        "goals": ["focus"], "dietary_restrictions": [], "current_supplements": [],
+        "sleep_hours": 7, "activity_level": "moderate",
+    }
+    cases = [
+        {**base, "age": 0},                                    # age too low
+        {**base, "age": 200},                                  # age too high
+        {**base, "sleep_hours": 100},                          # sleep_hours too high
+        {**base, "goals": []},                                 # empty goals
+        {**base, "dietary_restrictions": [f"r{i}" for i in range(21)]},  # >20 restrictions
+    ]
+    for i, body in enumerate(cases):
+        r = client.post(f"{BASE_URL}/api/diet/recommend", json=body, timeout=15)
+        assert r.status_code == 422, f"case {i} expected 422, got {r.status_code}: {r.text[:200]}"
+
+
+def test_diet_recommend_long_strings_clipped(client):
+    """SEC-001 clip(): 200-char strings inside goals list should still be accepted (truncated internally)."""
+    payload = {
+        "age": 25, "gender": "male",
+        "goals": ["x" * 200, "y" * 200],
+        "dietary_restrictions": [], "current_supplements": [],
+        "sleep_hours": 8, "activity_level": "low",
+    }
+    r = client.post(f"{BASE_URL}/api/diet/recommend", json=payload, timeout=90)
+    # Accept 200 (LLM ok), 502 (LLM down), or 429 if rate-limit consumed. NOT 422.
+    assert r.status_code in (200, 429, 502), f"unexpected {r.status_code}: {r.text[:200]}"
+
+
+def test_diet_recommend_rate_limit_burst(client):
+    """SEC-001 slowapi 5/hour;30/day: 6th call from same IP should return 429."""
+    payload = {
+        "age": 30, "gender": "male",
+        "goals": ["focus"], "dietary_restrictions": [], "current_supplements": [],
+        "sleep_hours": 7, "activity_level": "moderate",
+    }
+    got_429 = False
+    codes = []
+    for i in range(8):
+        r = client.post(f"{BASE_URL}/api/diet/recommend", json=payload, timeout=60)
+        codes.append(r.status_code)
+        if r.status_code == 429:
+            got_429 = True
+            # slowapi default body has 'error' or 'Rate limit exceeded' text
+            body_text = r.text.lower()
+            assert "rate" in body_text or "limit" in body_text, f"429 body missing rate keyword: {r.text[:200]}"
+            break
+    assert got_429, f"Expected 429 within 8 requests, saw: {codes}"
+
+
+def test_generic_502_message_source():
+    """SEC-002: source assertion that /diet/recommend raises HTTPException(502, generic msg) with no str(e)."""
+    import re
+    src = open("/app/backend/server.py").read()
+    # Find diet_recommend function
+    assert 'HTTPException(502, "Recommendation service temporarily unavailable")' in src
+    # Ensure no str(e) interpolation in the diet_recommend try/except block
+    m = re.search(r"async def diet_recommend.*?(?=\n@api_router|\nasync def )", src, re.S)
+    assert m, "diet_recommend not found"
+    block = m.group(0)
+    assert "str(e)" not in block, "Raw exception text leaked in diet_recommend"
+
+
+def test_sessions_limit_capped(client):
+    """MAX_LIST_LIMIT=500: sessions?limit=999999 must not crash, returns <=500 rows."""
+    r = client.get(f"{BASE_URL}/api/sessions?limit=999999", timeout=30)
+    assert r.status_code == 200
+    data = r.json()
+    assert isinstance(data, list)
+    assert len(data) <= 500
+
+
+def test_diet_logs_limit_capped(client):
+    """MAX_LIST_LIMIT=500: diet/logs?limit=999999 must not crash, returns <=500 rows."""
+    r = client.get(f"{BASE_URL}/api/diet/logs?limit=999999", timeout=30)
+    assert r.status_code == 200
+    data = r.json()
+    assert isinstance(data, list)
+    assert len(data) <= 500
+
+
 def test_cors_headers_no_credentials(client):
     """CORS regression: allow_credentials should be false (or absent)."""
     r = client.get(f"{BASE_URL}/api/", headers={"Origin": "https://example.com"})

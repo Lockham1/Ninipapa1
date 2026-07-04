@@ -1,7 +1,10 @@
-from fastapi import FastAPI, APIRouter, HTTPException
+from fastapi import FastAPI, APIRouter, HTTPException, Request
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
+from slowapi import Limiter, _rate_limit_exceeded_handler
+from slowapi.util import get_remote_address
+from slowapi.errors import RateLimitExceeded
 import os
 import logging
 import json
@@ -19,10 +22,17 @@ mongo_url = os.environ['MONGO_URL']
 client = AsyncIOMotorClient(mongo_url)
 db = client[os.environ['DB_NAME']]
 
+# Rate limiter (per-IP, in-memory)
+limiter = Limiter(key_func=get_remote_address)
+
 app = FastAPI(title="NeuroBoost API")
+app.state.limiter = limiter
+app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+
 api_router = APIRouter(prefix="/api")
 
 DEMO_USER = "demo-user"
+MAX_LIST_LIMIT = 500
 
 
 def now_iso() -> str:
@@ -123,12 +133,12 @@ class DietLogCreate(BaseModel):
 
 
 class RecommendationRequest(BaseModel):
-    age: int
-    gender: str = "unspecified"
-    goals: List[str]  # e.g., ["focus", "memory", "reduce_brain_fog"]
-    dietary_restrictions: List[str] = Field(default_factory=list)
-    current_supplements: List[str] = Field(default_factory=list)
-    sleep_hours: float = 7.0
+    age: int = Field(..., ge=1, le=120)
+    gender: str = Field("unspecified", max_length=40)
+    goals: List[str] = Field(..., min_length=1, max_length=10)
+    dietary_restrictions: List[str] = Field(default_factory=list, max_length=20)
+    current_supplements: List[str] = Field(default_factory=list, max_length=20)
+    sleep_hours: float = Field(7.0, ge=0, le=24)
     activity_level: Literal["low", "moderate", "high"] = "moderate"
 
 
@@ -143,6 +153,7 @@ async def create_session(payload: SessionCreate):
 
 @api_router.get("/sessions", response_model=List[Session])
 async def list_sessions(limit: int = 100, module: Optional[str] = None):
+    limit = max(1, min(limit, MAX_LIST_LIMIT))
     q = {"user_id": DEMO_USER}
     if module:
         q["module"] = module
@@ -254,6 +265,7 @@ async def create_diet_log(payload: DietLogCreate):
 
 @api_router.get("/diet/logs", response_model=List[DietLog])
 async def list_diet_logs(limit: int = 200):
+    limit = max(1, min(limit, MAX_LIST_LIMIT))
     docs = await db.diet_logs.find({"user_id": DEMO_USER}, {"_id": 0}).sort("created_at", -1).to_list(limit)
     return [DietLog(**d) for d in docs]
 
@@ -267,13 +279,31 @@ async def delete_diet_log(log_id: str):
 
 
 @api_router.post("/diet/recommend")
-async def diet_recommend(req: RecommendationRequest):
-    """Use Claude Sonnet 4.5 to generate personalized diet/supplement recommendations."""
+@limiter.limit("5/hour;30/day")
+async def diet_recommend(request: Request, req: RecommendationRequest):
+    """Use Claude Sonnet 4.5 to generate personalized diet/supplement recommendations.
+
+    Rate-limited per client IP to prevent LLM credit drain by abusive callers.
+    """
     from emergentintegrations.llm.chat import LlmChat, UserMessage
 
     api_key = os.environ.get("EMERGENT_LLM_KEY")
     if not api_key:
         raise HTTPException(500, "LLM key not configured")
+
+    # Truncate every user-provided string to bound prompt tokens.
+    def clip(items, cap=60):
+        return [str(x)[:cap] for x in items]
+
+    safe = {
+        "age": req.age,
+        "gender": req.gender[:40],
+        "goals": clip(req.goals),
+        "dietary_restrictions": clip(req.dietary_restrictions),
+        "current_supplements": clip(req.current_supplements),
+        "sleep_hours": req.sleep_hours,
+        "activity_level": req.activity_level,
+    }
 
     system = (
         "You are a licensed clinical nutritionist and cognitive-neuroscience researcher. "
@@ -284,7 +314,7 @@ async def diet_recommend(req: RecommendationRequest):
         '"lifestyle_tips": [str], "warnings": [str]}. '
         "Include 5 foods, 4 supplements, 3-5 tips, and any warnings for stated restrictions."
     )
-    prompt = json.dumps(req.model_dump())
+    prompt = json.dumps(safe)
 
     chat = LlmChat(
         api_key=api_key,
@@ -294,9 +324,9 @@ async def diet_recommend(req: RecommendationRequest):
 
     try:
         raw = await chat.send_message(UserMessage(text=prompt))
-    except Exception as e:
-        logger.exception("LLM failure")
-        raise HTTPException(502, f"LLM error: {e}")
+    except Exception:
+        logger.exception("LLM failure on /diet/recommend")
+        raise HTTPException(502, "Recommendation service temporarily unavailable")
 
     text = raw if isinstance(raw, str) else str(raw)
     # Strip potential code fences just in case
