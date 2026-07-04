@@ -1,0 +1,22 @@
+{
+  "summary": "N-Back working-memory module tested end-to-end across backend + frontend. All acceptance checks pass: POST /api/sessions accepts module='n_back' (200) and rejects invalid module (422); GET /api/sessions returns the new n_back row; /api/dashboard/stats returns module_breakdown with 4 modules including n_back. Frontend /training shows all 4 module cards, /training/n-back loads with 3x3 grid, difficulty select, start button, trial counter increments, match button locks in ('Locked in'), 24-trial run completes with result card + save, toast success + goto-dashboard button appears. Regression: memory/attention/problem-solving games still load.",
+  "tested_scope": ["backend", "frontend", "integration"],
+  "passed": [
+    "POST /api/sessions n_back -> 200 with correct payload",
+    "POST /api/sessions invalid module -> 422",
+    "GET /api/sessions contains new n_back row",
+    "GET /api/dashboard/stats module_breakdown has 4 entries incl. n_back",
+    "/training shows module-memory, module-attention, module-problem-solving, module-n-back",
+    "/training/n-back loads nback-game with 9 cells + select + start",
+    "Start -> nback-trial increments (observed 1/24)",
+    "nback-match click -> button text becomes 'Locked in'",
+    "24 trials complete -> nback-result visible with accuracy/hits/false alarms",
+    "nback-save -> toast 'Session saved' + nback-goto-dashboard visible",
+    "Regression: memory-game, reaction-game, puzzle-game still load"
+  ],
+  "failed": [],
+  "action_items": [],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "retest_needed": false,
+  "full_testing_deferred": true
+}

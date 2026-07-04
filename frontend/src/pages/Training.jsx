@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { Brain, Zap, Puzzle, ArrowRight } from "lucide-react";
+import { Brain, Zap, Puzzle, Layers, ArrowRight } from "lucide-react";
 import { Card } from "@/components/ui/card";
 
 const modules = [
@@ -33,6 +33,16 @@ const modules = [
         tag: "problem solving",
         testId: "module-problem-solving",
     },
+    {
+        slug: "n_back",
+        path: "/training/n-back",
+        title: "N-Back",
+        blurb:
+            "Signal when the square matches N steps back. The gold-standard drill for working memory and executive control.",
+        icon: Layers,
+        tag: "n-back",
+        testId: "module-n-back",
+    },
 ];
 
 export default function Training() {
@@ -49,7 +59,7 @@ export default function Training() {
                 </p>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
                 {modules.map((m) => (
                     <Card
                         key={m.slug}

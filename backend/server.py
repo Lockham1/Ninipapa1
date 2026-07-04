@@ -34,7 +34,7 @@ def now_iso() -> str:
 class Session(BaseModel):
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
     user_id: str = DEMO_USER
-    module: Literal["memory", "attention", "problem_solving"]
+    module: Literal["memory", "attention", "problem_solving", "n_back"]
     score: int
     accuracy: float = 0.0  # 0-100
     duration_seconds: int = 0
@@ -43,7 +43,7 @@ class Session(BaseModel):
 
 
 class SessionCreate(BaseModel):
-    module: Literal["memory", "attention", "problem_solving"]
+    module: Literal["memory", "attention", "problem_solving", "n_back"]
     score: int
     accuracy: float = 0.0
     duration_seconds: int = 0
@@ -354,12 +354,12 @@ async def dashboard_stats():
     ) if total_sessions else 0.0
 
     # Cognitive Score: weighted composite (0-100)
-    by_module = {"memory": [], "attention": [], "problem_solving": []}
+    by_module = {"memory": [], "attention": [], "problem_solving": [], "n_back": []}
     for s in all_sessions:
         if s["module"] in by_module:
             by_module[s["module"]].append(s.get("accuracy", 0))
     module_avgs = {k: (sum(v) / len(v) if v else 0) for k, v in by_module.items()}
-    cognitive_score = round(sum(module_avgs.values()) / 3, 1)
+    cognitive_score = round(sum(module_avgs.values()) / len(module_avgs), 1)
 
     # Streak (consecutive days with at least one session)
     days = sorted({s["created_at"][:10] for s in all_sessions}, reverse=True)
