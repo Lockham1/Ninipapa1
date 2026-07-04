@@ -132,11 +132,11 @@ export default function MemoryGame() {
                                 data-testid={`memory-card-${i}`}
                                 onClick={() => flip(i)}
                                 className={[
-                                    "aspect-square rounded-md border transition-all font-display text-2xl font-medium",
+                                    "aspect-square rounded-md border-2 transition-all font-display text-2xl font-medium shadow-sm",
                                     isOpen
-                                        ? "bg-accent/30 border-accent text-foreground"
-                                        : "bg-muted border-border text-transparent hover:bg-muted/70",
-                                    c.matched ? "opacity-70" : "",
+                                        ? "bg-accent/40 border-accent text-foreground"
+                                        : "bg-secondary border-foreground/20 text-transparent hover:bg-secondary/70 hover:border-primary/40",
+                                    c.matched ? "opacity-60" : "",
                                 ].join(" ")}
                             >
                                 {c.value}

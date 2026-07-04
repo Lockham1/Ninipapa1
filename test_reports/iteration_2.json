@@ -1,0 +1,18 @@
+{
+  "summary": "Regression test for Memory Match grid visibility fix on /training/memory. Verified all 16 face-down cards render visibly on page load (no clicks) with distinct fill and 2px border, and that flip/match interaction still works.",
+  "tested_scope": ["frontend"],
+  "passed": [
+    "All 16 memory-card-0..15 elements visible on load (is_visible=True, bounding box width & height > 0)",
+    "Face-down card computed background rgb(228,227,226) differs from body background rgb(248,249,246)",
+    "Border width = 2px, border color rgba(11,45,30,0.2) — clearly visible against page background",
+    "Class list includes bg-secondary + border-foreground/20 + shadow-sm as specified in fix",
+    "Full-page screenshot at load shows 4x4 grid outline clearly (no clicks needed)",
+    "Functional smoke: clicking card 0 (value 'B') then its pair (index 5) results in both staying open with bg-accent + opacity-60 (matched state); moves counter incremented to 1"
+  ],
+  "failed": [],
+  "action_items": [],
+  "success_rate": {"backend": "n/a", "frontend": "100%"},
+  "retest_needed": false,
+  "full_testing_deferred": true,
+  "notes": "Bug fix confirmed. Grid outline is clearly visible without any user interaction. Flip/match regression clean."
+}
