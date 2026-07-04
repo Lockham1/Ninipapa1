@@ -111,7 +111,6 @@ export default function NBackGame() {
         };
         window.addEventListener("keydown", onKey);
         return () => window.removeEventListener("keydown", onKey);
-        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [phase, index, respondedThisTrial, seq]);
 
     const scorable = responses.filter((r) => true); // all i >= n recorded

@@ -1,0 +1,22 @@
+{
+  "summary": "Smoke test after removal of eslint-disable-next-line in NBackGame.jsx (~line 113). Confirmed no regressions: backend endpoints healthy, n-back page loads, game starts, Space keyboard listener still triggers match (button becomes 'Locked in'), trial counter advances, click on match button also works. No JS/page errors.",
+  "tested_scope": ["backend smoke", "frontend n-back smoke"],
+  "passed": [
+    "GET /api/ -> 200 {service:NeuroBoost,status:ok}",
+    "GET /api/dashboard/stats -> 200 with module_breakdown incl. n_back",
+    "POST /api/sessions module=n_back -> 200 saved with id",
+    "/training/n-back loads with nback-game visible",
+    "nback-start begins game; nback-trial advances (1/24 -> 3/24)",
+    "Space key triggers handleMatch -> nback-match shows 'Locked in' (useEffect keyboard listener works after directive removal)",
+    "nback-match button click also works (no overlay/handler issues)"
+  ],
+  "failed": [],
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "action_items": [],
+  "updated_files": [],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Only a comment was removed in NBackGame.jsx line ~113; useEffect deps [phase, index, respondedThisTrial, seq] still cover handleMatch closure vars. Full 24-trial run was not executed (per request) but game mechanics validated."
+}
