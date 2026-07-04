@@ -68,7 +68,7 @@ class TaskCreate(BaseModel):
 
 class TaskUpdate(BaseModel):
     title: Optional[str] = None
-    category: Optional[str] = None
+    category: Optional[Literal["training", "diet", "supplement", "sleep", "meditation", "other"]] = None
     scheduled_date: Optional[str] = None
     completed: Optional[bool] = None
 
@@ -420,7 +420,7 @@ app.include_router(api_router)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_credentials=True,
+    allow_credentials=False,
     allow_origins=os.environ.get('CORS_ORIGINS', '*').split(','),
     allow_methods=["*"],
     allow_headers=["*"],

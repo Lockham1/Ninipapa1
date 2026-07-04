@@ -88,3 +88,55 @@ def test_diet_log_crud(client):
     assert any(x["id"] == lid for x in r.json())
     r = client.delete(f"{BASE_URL}/api/diet/logs/{lid}")
     assert r.status_code == 200
+
+
+
+def test_task_update_invalid_category(client):
+    """LOW FIX: TaskUpdate.category should reject unknown values with 422."""
+    from datetime import date
+    d = date.today().isoformat()
+    r = client.post(f"{BASE_URL}/api/tasks", json={"title": "TEST_cat", "category": "training", "scheduled_date": d})
+    assert r.status_code == 200
+    tid = r.json()["id"]
+    try:
+        r = client.patch(f"{BASE_URL}/api/tasks/{tid}", json={"category": "invalid_cat"})
+        assert r.status_code == 422, f"Expected 422 for invalid category, got {r.status_code}: {r.text}"
+        # valid patch should work
+        r2 = client.patch(f"{BASE_URL}/api/tasks/{tid}", json={"category": "diet"})
+        assert r2.status_code == 200
+        assert r2.json()["category"] == "diet"
+    finally:
+        client.delete(f"{BASE_URL}/api/tasks/{tid}")
+
+
+def test_nback_session_meta_persisted(client):
+    """N-back: verify session created with meta (hits/misses/falseAlarms/correctRejections) is retrievable."""
+    payload = {
+        "module": "n_back",
+        "score": 500,
+        "accuracy": 82,
+        "duration_seconds": 45,
+        "meta": {"n": 2, "trials": 24, "hits": 6, "misses": 1, "falseAlarms": 3, "correctRejections": 12},
+    }
+    r = client.post(f"{BASE_URL}/api/sessions", json=payload)
+    assert r.status_code == 200
+    sid = r.json()["id"]
+    # Get latest n_back sessions
+    r = client.get(f"{BASE_URL}/api/sessions?module=n_back&limit=5")
+    assert r.status_code == 200
+    sessions = r.json()
+    found = next((s for s in sessions if s["id"] == sid), None)
+    assert found is not None
+    m = found["meta"]
+    total = m["hits"] + m["misses"] + m["falseAlarms"] + m["correctRejections"]
+    expected = m["trials"] - m["n"]
+    assert total == expected, f"Meta counts {total} != trials-n {expected}"
+
+
+def test_cors_headers_no_credentials(client):
+    """CORS regression: allow_credentials should be false (or absent)."""
+    r = client.get(f"{BASE_URL}/api/", headers={"Origin": "https://example.com"})
+    assert r.status_code == 200
+    # allow-credentials header should not be 'true'
+    ac = r.headers.get("access-control-allow-credentials", "")
+    assert ac.lower() != "true", f"Expected allow_credentials=False, got header: {ac}"

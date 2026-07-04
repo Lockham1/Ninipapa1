@@ -49,10 +49,12 @@ function RecommendationPanel({ latest, onGenerated }) {
     };
 
     const generate = async () => {
+        const age = Math.max(1, Math.min(120, Number(form.age) || 30));
+        const sleep = Math.max(0, Math.min(24, Number(form.sleep_hours) || 7));
         setLoading(true);
         try {
             const payload = {
-                age: Number(form.age),
+                age,
                 gender: form.gender,
                 goals: form.goals,
                 dietary_restrictions: form.dietary_restrictions
@@ -63,7 +65,7 @@ function RecommendationPanel({ latest, onGenerated }) {
                     .split(",")
                     .map((s) => s.trim())
                     .filter(Boolean),
-                sleep_hours: Number(form.sleep_hours),
+                sleep_hours: sleep,
                 activity_level: form.activity_level,
             };
             const r = await api.post("/diet/recommend", payload);
@@ -93,6 +95,8 @@ function RecommendationPanel({ latest, onGenerated }) {
                         <Input
                             data-testid="rec-age"
                             type="number"
+                            min="1"
+                            max="120"
                             value={form.age}
                             onChange={(e) =>
                                 setForm({ ...form, age: e.target.value })
@@ -130,6 +134,8 @@ function RecommendationPanel({ latest, onGenerated }) {
                             data-testid="rec-sleep"
                             type="number"
                             step="0.5"
+                            min="0"
+                            max="24"
                             value={form.sleep_hours}
                             onChange={(e) =>
                                 setForm({

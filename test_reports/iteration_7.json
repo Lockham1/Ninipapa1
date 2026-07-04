@@ -1,0 +1,29 @@
+{
+  "summary": "Verified iteration_7 fixes: (1) N-back double-count HIGH FIX = PARTIAL — no double-count for answered trials (hits+FA = 9 exactly matches 9 match clicks), BUT discovered a residual off-by-one bug: warmup-trial clicks (index < n) are still recorded by handleMatch and leak in as false alarms, producing total scorable = 23 instead of 22 (trials-n = 22). Backend session meta confirmed hits=2, misses=4, falseAlarms=7, correctRejections=10, sum=23. (2) Dashboard error-state MEDIUM FIX = PASS via JSX grep (data-testid='dashboard-error' at line 88, 'dashboard-retry' at line 95, wired to loadError state with try/catch and retry button that calls load()). Happy-path dashboard still loads (verified iteration_6). (3) TaskUpdate Literal LOW FIX = PASS — PATCH /api/tasks/{id} with category='invalid_cat' returns 422; category='diet' returns 200 (persisted). (4) CORS regression = PASS — GET /api/ 200; access-control-allow-credentials header not 'true'. (5) Diet input clamping LOW FIX = PASS — rec-age has min=1 max=120, rec-sleep has min=0 max=24; clearing age then clicking generate sends age=30 (default), not 0; no crash; LLM even returned a full recommendation. 9/9 pytest backend tests pass.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "NBackGame.handleMatch", "issue": "Warmup-trial clicks (index < n) are still recorded as responses. Since handleMatch computes isTarget = (index >= n && seq[index] === seq[index-n]) → false for warmup, the click becomes a false alarm. Result: scorable total = 23 (n=2, trials=24) instead of expected 22. Only reproducible when user clicks Match during the first n trials. Fix: add `if (index < n) return;` guard at top of handleMatch (after the respondedThisTrial check), or gate by isTarget only when index >= n.", "selector": "[data-testid='nback-match']", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/backend_test.py", "/app/test_reports/pytest/pytest_results.xml"],
+  "action_items": [
+    "NBackGame.jsx handleMatch(): add early-return guard `if (index < n) return;` so warmup-trial clicks are not recorded as false alarms. This is the residual half of the HIGH double-count fix. Sample repro: 2-back, 24 trials, click Match on displayed trial 2 (index=1) — session meta will show 1 extra false alarm."
+  ],
+  "critical_code_review_comments": [
+    "NBackGame.jsx line 100-104 handleMatch: does not guard against `index < n`; warmup trials get recorded as responded false-alarms because isTarget is forced false when index<n. This is a scoring correctness issue.",
+    "NBackGame.jsx line 119: `const scorable = responses.filter((r) => true);` is a no-op filter with a misleading comment 'all i >= n recorded' — but nothing enforces i >= n on the handleMatch code path. Recommend: `const scorable = responses.filter((r) => r.index >= n);` as a belt-and-suspenders defense.",
+    "Dashboard.jsx error/retry flow is well-wired; loadError message displayed and retry button re-invokes load() via useCallback.",
+    "server.py TaskUpdate Literal + CORS allow_credentials=False look correct."
+  ],
+  "updated_files": ["/app/backend/tests/backend_test.py"],
+  "success_rate": {"backend": "100% (9/9)", "frontend": "83% (5/6 fixes fully verified; N-back has residual warmup-click bug)"},
+  "test_credentials": "None required",
+  "seed_data_creation": "One TEST_cat task (created + deleted), one n_back regression session, one live n_back gameplay session saved for verification, one diet recommendation generated (LLM budget was fine).",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "N-back scoring: main HIGH fix (dedup between handleMatch and timer) works. But handleMatch still records clicks on warmup trials (index < n), producing an off-by-one over-count of false alarms. To retest: play 2-back and click Match on displayed trial 1 or 2 (indices 0/1) — inspect via GET /api/sessions?module=n_back → meta.hits+misses+falseAlarms+correctRejections should equal trials-n (22 for 24 trials, 2-back). Dashboard error state only verified via JSX grep + happy-path (no network intercept run). Backend regression tests live at /app/backend/tests/backend_test.py (9 tests, all pass).",
+  "rca of the issue": "N-back handleMatch code path (NBackGame.jsx L97-105) has no `index < n` guard. When user clicks Match during warmup trials, a response record is inserted with isTarget=false, responded=true → classified as false alarm. The end-of-trial timer (L84-95) correctly skips warmup via `if (i < n) return prev;`, so timer-side is fine. The scorable filter at L119 (`.filter(() => true)`) does not remove the leaked warmup records. Fix: add `if (index < n) return;` in handleMatch, and/or tighten scorable filter to `r.index >= n`."
+}

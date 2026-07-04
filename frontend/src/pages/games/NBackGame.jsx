@@ -82,14 +82,12 @@ export default function NBackGame() {
         const hideT = setTimeout(() => setShowing(false), STIM_VISIBLE_MS);
         timers.current.push(hideT);
         const nextT = setTimeout(() => {
-            // Record scoring: was it a target? did user respond?
+            // Record scoring at end of trial only if user did not already respond.
             setResponses((prev) => {
-                const isTarget = i >= n && sequence[i] === sequence[i - n];
-                const responded = prev.some((r) => r.index === i);
-                if (i >= n) {
-                    return [...prev, { index: i, match: isTarget, responded }];
-                }
-                return prev;
+                if (i < n) return prev; // warmup trials are not scored
+                if (prev.some((r) => r.index === i)) return prev; // dedupe: handleMatch already recorded
+                const isTarget = sequence[i] === sequence[i - n];
+                return [...prev, { index: i, match: isTarget, responded: false }];
             });
             runTrial(i + 1, sequence);
         }, TRIAL_TOTAL_MS);

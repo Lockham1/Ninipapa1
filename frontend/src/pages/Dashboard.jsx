@@ -62,19 +62,45 @@ const StatCard = ({ label, value, sub, icon: Icon, tone = "primary", testId }) =
 export default function Dashboard() {
     const [stats, setStats] = useState(null);
     const [sessions, setSessions] = useState([]);
+    const [loadError, setLoadError] = useState(null);
 
     const load = useCallback(async () => {
-        const [s, sess] = await Promise.all([
-            api.get("/dashboard/stats").then((r) => r.data),
-            api.get("/sessions?limit=10").then((r) => r.data),
-        ]);
-        setStats(s);
-        setSessions(sess);
+        try {
+            setLoadError(null);
+            const [s, sess] = await Promise.all([
+                api.get("/dashboard/stats").then((r) => r.data),
+                api.get("/sessions?limit=10").then((r) => r.data),
+            ]);
+            setStats(s);
+            setSessions(sess);
+        } catch (e) {
+            setLoadError(e?.message || "Failed to load dashboard");
+        }
     }, []);
 
     useEffect(() => {
         load();
     }, [load]);
+
+    if (loadError) {
+        return (
+            <div
+                data-testid="dashboard-error"
+                className="max-w-md space-y-3"
+            >
+                <div className="label-caps text-destructive">error</div>
+                <p className="text-base">Could not load your dashboard.</p>
+                <p className="text-sm text-muted-foreground">{loadError}</p>
+                <button
+                    data-testid="dashboard-retry"
+                    onClick={load}
+                    className="mt-2 inline-flex items-center gap-2 bg-primary text-primary-foreground px-4 py-2 rounded-md text-sm font-medium hover:bg-primary/90 transition-colors"
+                >
+                    Retry
+                </button>
+            </div>
+        );
+    }
 
     if (!stats) {
         return (
