@@ -1,0 +1,28 @@
+{
+  "summary": "Iteration 16: Tested 5 new NeuroBoost features. BACKEND: /api/training/adaptive/{n_back|dual_n_back} returns valid shape (suggested_n 1-4, reason, based_on_sessions, recent_avg_accuracy when ≥2 sessions); invalid module returns 400. /api/dashboard/stats now includes impact object with all 5 keys (reaction_delta_ms, best_improving_module, best_improving_delta_pct, this_week_sessions, last_week_sessions). All prior regression tests pass. FRONTEND (headless Chromium): (1) Onboarding modal appears on first visit (localStorage flag cleared); baseline-skip dismisses to dashboard. (2) Returning visit with flag set → no modal, dashboard direct. (3) Impact panel rendered with impact-streak + impact-score children. (4) ScoreCard modal opens with canvas + grade badge visible; html2canvas render completed (929ms) without errors; download click no-throw; close dismisses. (5) N-Back adaptive: 200 network call fires on mount, hint text 'You're steady at 60% — hold at 2-back' shown. Dual N-Back adaptive hint 'steady at 73% — hold at 2-back' shown. (6) Streaming AI Coach: hydrated (len=814) from existing DB eval on load — no animation needed on hydrate. All flows working.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Dashboard charts", "issues": ["Recharts warning 'width(-1) height(-1)' during initial mount (harmless — container sized on subsequent frame). Pre-existing; not blocking."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_new_features.py",
+    "/app/backend/tests/backend_test.py",
+    "/app/test_reports/pytest/iter16.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "_calculate_impact uses lexicographic-string date comparison on ISO created_at slices — correct because YYYY-MM-DD sorts chronologically. OK.",
+    "Adaptive endpoint clamps suggested_n to [1,4] via min/max — safe.",
+    "OnboardingBaseline gate reads localStorage only client-side (App.js) — no SSR concerns in CRA. OK."
+  ],
+  "updated_files": ["/app/backend/tests/test_new_features.py"],
+  "success_rate": {"backend": "100% (8/8 targeted, 5 new + 3 regression)", "frontend": "100% (all 6 flows verified)"},
+  "seed_data_creation": "None new (used existing 57 sessions + hydrated evaluation).",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "All 5 iteration features working. If retesting streaming animation from a NEW evaluation (not hydrated), you must call ai-evaluate-btn and observe char-by-char fill of ai-assessment-text over 2-3s — this consumes 1 LLM credit. Hydrate path (existing eval in DB) sets typedText = full immediately without animation."
+}

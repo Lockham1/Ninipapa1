@@ -72,6 +72,7 @@ function speak(letter, muted) {
 
 export default function DualNBackGame() {
     const [n, setN] = useState(2);
+    const [adaptiveHint, setAdaptiveHint] = useState(null);
     const [muted, setMuted] = useState(false);
     const [phase, setPhase] = useState("idle"); // idle | running | done
     const [seq, setSeq] = useState([]);
@@ -97,6 +98,17 @@ export default function DualNBackGame() {
             window.speechSynthesis.cancel();
         }
     }, [clearAllTimers]);
+
+    useEffect(() => {
+        api.get("/training/adaptive/dual_n_back")
+            .then((r) => {
+                setAdaptiveHint(r.data);
+                if (r.data?.suggested_n) setN(r.data.suggested_n);
+            })
+            .catch(() => {
+                /* non-blocking */
+            });
+    }, []);
 
     const runTrial = useCallback(
         (i, sequence) => {
@@ -249,6 +261,15 @@ export default function DualNBackGame() {
                     <p className="text-muted-foreground mt-2 max-w-xl">
                         For each trial, tap <kbd className="px-1.5 py-0.5 border border-border rounded text-xs">A</kbd> if the square position matches {n} steps back, and <kbd className="px-1.5 py-0.5 border border-border rounded text-xs">L</kbd> if the spoken letter matches. Enable sound for the full drill.
                     </p>
+                    {adaptiveHint?.reason && (
+                        <p
+                            data-testid="dual-nback-adaptive-hint"
+                            className="text-xs text-primary mt-3 max-w-xl"
+                        >
+                            <span className="label-caps mr-2">adaptive</span>
+                            {adaptiveHint.reason}
+                        </p>
+                    )}
                 </div>
                 <div className="flex gap-6 items-center">
                     <div className="min-w-[110px]">

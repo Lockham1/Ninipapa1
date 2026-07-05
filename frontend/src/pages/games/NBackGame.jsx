@@ -39,6 +39,7 @@ function generateSequence(nTrials, targetRate, n) {
 
 export default function NBackGame() {
     const [n, setN] = useState(2);
+    const [adaptiveHint, setAdaptiveHint] = useState(null);
     const [trials] = useState(TOTAL_TRIALS);
     const [phase, setPhase] = useState("idle"); // idle | running | done
     const [seq, setSeq] = useState([]);
@@ -57,6 +58,17 @@ export default function NBackGame() {
     };
 
     useEffect(() => () => clearAllTimers(), []);
+
+    useEffect(() => {
+        api.get("/training/adaptive/n_back")
+            .then((r) => {
+                setAdaptiveHint(r.data);
+                if (r.data?.suggested_n) setN(r.data.suggested_n);
+            })
+            .catch(() => {
+                /* non-blocking */
+            });
+    }, []);
 
     const start = () => {
         clearAllTimers();
@@ -161,6 +173,15 @@ export default function NBackGame() {
                     <p className="text-muted-foreground mt-2 max-w-xl">
                         Watch the position. Press <kbd className="px-1.5 py-0.5 border border-border rounded text-xs">Space</kbd> or the button whenever the current square matches the one {n} trials ago.
                     </p>
+                    {adaptiveHint?.reason && (
+                        <p
+                            data-testid="nback-adaptive-hint"
+                            className="text-xs text-primary mt-3 max-w-xl"
+                        >
+                            <span className="label-caps mr-2">adaptive</span>
+                            {adaptiveHint.reason}
+                        </p>
+                    )}
                 </div>
                 <div className="flex gap-6 items-center">
                     <div className="min-w-[110px]">

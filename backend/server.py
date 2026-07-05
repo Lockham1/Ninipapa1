@@ -461,6 +461,91 @@ async def dashboard_stats(days: int = 14):
         "trend_days": days,
         "tasks_today": tasks_today,
         "tasks_done_today": tasks_done_today,
+        "impact": _calculate_impact(all_sessions, today),
+    }
+
+
+def _calculate_impact(all_sessions: list, today) -> dict:
+    """Concrete real-world improvements for the Impact panel."""
+    def week_slice(start_delta, end_delta):
+        start = today - timedelta(days=start_delta)
+        end = today - timedelta(days=end_delta)
+        return [s for s in all_sessions if start.isoformat() <= s["created_at"][:10] < end.isoformat()]
+
+    this_week = week_slice(7, 0)
+    last_week = week_slice(14, 7)
+
+    def avg_rt(sessions):
+        rts = [s.get("meta", {}).get("avg_ms") for s in sessions if s.get("module") == "attention"]
+        rts = [r for r in rts if isinstance(r, (int, float))]
+        return sum(rts) / len(rts) if rts else None
+
+    tw_rt = avg_rt(this_week)
+    lw_rt = avg_rt(last_week)
+    reaction_delta_ms = None
+    if tw_rt is not None and lw_rt is not None:
+        reaction_delta_ms = round(lw_rt - tw_rt, 1)  # positive = faster
+
+    def avg_acc_by_module(sessions):
+        buckets = {}
+        for s in sessions:
+            buckets.setdefault(s["module"], []).append(s.get("accuracy", 0))
+        return {k: sum(v) / len(v) for k, v in buckets.items()}
+
+    tw_by_mod = avg_acc_by_module(this_week)
+    lw_by_mod = avg_acc_by_module(last_week)
+    best_module = None
+    best_delta = 0
+    for mod, tw_avg in tw_by_mod.items():
+        lw_avg = lw_by_mod.get(mod)
+        if lw_avg is None:
+            continue
+        delta = tw_avg - lw_avg
+        if delta > best_delta:
+            best_delta = delta
+            best_module = mod
+
+    return {
+        "reaction_delta_ms": reaction_delta_ms,
+        "best_improving_module": best_module,
+        "best_improving_delta_pct": round(best_delta, 1) if best_module else None,
+        "this_week_sessions": len(this_week),
+        "last_week_sessions": len(last_week),
+    }
+
+
+@api_router.get("/training/adaptive/{module}")
+async def adaptive_difficulty(module: str):
+    """Suggest a next-difficulty `n` for n_back / dual_n_back based on recent accuracy."""
+    if module not in ("n_back", "dual_n_back"):
+        raise HTTPException(400, "Adaptive difficulty is only for n_back and dual_n_back")
+
+    recent = await db.sessions.find(
+        {"user_id": DEMO_USER, "module": module}, {"_id": 0}
+    ).sort("created_at", -1).to_list(3)
+
+    if len(recent) < 2:
+        return {"suggested_n": 2, "reason": "Not enough sessions yet — starting at 2-back.", "based_on_sessions": len(recent)}
+
+    accs = [s.get("accuracy", 0) for s in recent]
+    avg = sum(accs) / len(accs)
+    last_n = recent[0].get("meta", {}).get("n", 2)
+
+    if avg >= 80:
+        suggested = min(4, last_n + 1)
+        reason = f"You're averaging {avg:.0f}% — level up to {suggested}-back."
+    elif avg < 50:
+        suggested = max(1, last_n - 1)
+        reason = f"Recent accuracy {avg:.0f}% — dialing back to {suggested}-back to rebuild consistency."
+    else:
+        suggested = last_n
+        reason = f"You're steady at {avg:.0f}% — hold at {suggested}-back."
+
+    return {
+        "suggested_n": suggested,
+        "reason": reason,
+        "based_on_sessions": len(recent),
+        "recent_avg_accuracy": round(avg, 1),
     }
 
 

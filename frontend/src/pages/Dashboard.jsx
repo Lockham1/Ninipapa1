@@ -13,10 +13,12 @@ import {
     BarChart,
     Bar,
 } from "recharts";
-import { Flame, TrendingUp, Target, Activity, Sparkles, Loader2, ThumbsUp, AlertTriangle, Lightbulb, PlusCircle } from "lucide-react";
+import { Flame, TrendingUp, Target, Activity, Sparkles, Loader2, ThumbsUp, AlertTriangle, Lightbulb, PlusCircle, Share2 } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
+import ImpactPanel from "@/components/ImpactPanel";
+import ScoreCard from "@/components/ScoreCard";
 
 const CHART_HEIGHT = 280;
 const AXIS_TICK = { fontSize: 11 };
@@ -74,6 +76,9 @@ export default function Dashboard() {
     const [range, setRange] = useState(14);
     const [evaluation, setEvaluation] = useState(null);
     const [evalLoading, setEvalLoading] = useState(false);
+    const [typedText, setTypedText] = useState("");
+    const [revealSections, setRevealSections] = useState(false);
+    const [showScoreCard, setShowScoreCard] = useState(false);
     const navigate = useNavigate();
 
     const load = useCallback(async () => {
@@ -101,6 +106,23 @@ export default function Dashboard() {
         load();
     }, [load]);
 
+    const streamText = useCallback((full) => {
+        setTypedText("");
+        setRevealSections(false);
+        let i = 0;
+        const totalLen = full.length;
+        const chunk = Math.max(1, Math.floor(totalLen / 120));
+        const interval = setInterval(() => {
+            i = Math.min(totalLen, i + chunk);
+            setTypedText(full.slice(0, i));
+            if (i >= totalLen) {
+                clearInterval(interval);
+                setTimeout(() => setRevealSections(true), 200);
+            }
+        }, 24);
+        return () => clearInterval(interval);
+    }, []);
+
     const runEvaluation = async () => {
         setEvalLoading(true);
         try {
@@ -110,6 +132,7 @@ export default function Dashboard() {
                 setEvaluation(null);
             } else {
                 setEvaluation(r.data);
+                streamText(r.data.overall_assessment || "");
                 toast.success("Performance evaluation ready");
             }
         } catch (e) {
@@ -122,6 +145,14 @@ export default function Dashboard() {
             setEvalLoading(false);
         }
     };
+
+    // If we hydrated from latest evaluation on mount, show it without typing animation
+    useEffect(() => {
+        if (evaluation && !evalLoading && typedText === "" && !revealSections) {
+            setTypedText(evaluation.overall_assessment || "");
+            setRevealSections(true);
+        }
+    }, [evaluation, evalLoading, typedText, revealSections]);
 
     const addSuggestedGoal = async (goal) => {
         try {
@@ -185,6 +216,18 @@ export default function Dashboard() {
                     Start a session
                     <Activity className="w-4 h-4" />
                 </Link>
+            </div>
+
+            <div className="flex justify-end -mt-4">
+                <Button
+                    data-testid="open-scorecard"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setShowScoreCard(true)}
+                >
+                    <Share2 className="w-4 h-4 mr-2" />
+                    Share score card
+                </Button>
             </div>
 
             <div className="nb-grid">
@@ -329,6 +372,8 @@ export default function Dashboard() {
                 </Card>
             </div>
 
+            <ImpactPanel stats={stats} />
+
             <Card
                 data-testid="ai-coach"
                 className="p-6 border-border bg-gradient-to-br from-card to-accent/10"
@@ -388,13 +433,21 @@ export default function Dashboard() {
                             </div>
                             <div className="flex-1 min-w-[240px]">
                                 <div className="label-caps">assessment</div>
-                                <p className="mt-1 text-base leading-relaxed">
-                                    {evaluation.overall_assessment}
+                                <p
+                                    data-testid="ai-assessment-text"
+                                    className="mt-1 text-base leading-relaxed"
+                                >
+                                    {typedText}
+                                    {typedText.length < (evaluation.overall_assessment || "").length && (
+                                        <span className="inline-block w-1 h-4 bg-primary ml-0.5 animate-pulse align-middle" />
+                                    )}
                                 </p>
                             </div>
                         </div>
 
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                        <div
+                            className={`grid grid-cols-1 md:grid-cols-2 gap-6 transition-all duration-500 ${revealSections ? "opacity-100 translate-y-0" : "opacity-0 translate-y-2 pointer-events-none"}`}
+                        >
                             {evaluation.strengths?.length > 0 && (
                                 <div data-testid="ai-strengths">
                                     <div className="flex items-center gap-2 mb-3">
@@ -434,7 +487,10 @@ export default function Dashboard() {
                         </div>
 
                         {evaluation.optimizations?.length > 0 && (
-                            <div data-testid="ai-optimizations">
+                            <div
+                                data-testid="ai-optimizations"
+                                className={`transition-all duration-500 delay-200 ${revealSections ? "opacity-100 translate-y-0" : "opacity-0 translate-y-2 pointer-events-none"}`}
+                            >
                                 <div className="flex items-center gap-2 mb-3">
                                     <Lightbulb className="w-4 h-4 text-primary" />
                                     <div className="label-caps">
@@ -465,7 +521,10 @@ export default function Dashboard() {
                         )}
 
                         {evaluation.suggested_goals?.length > 0 && (
-                            <div data-testid="ai-suggested-goals">
+                            <div
+                                data-testid="ai-suggested-goals"
+                                className={`transition-all duration-500 delay-400 ${revealSections ? "opacity-100 translate-y-0" : "opacity-0 translate-y-2 pointer-events-none"}`}
+                            >
                                 <div className="flex items-center gap-2 mb-3">
                                     <Target className="w-4 h-4 text-primary" />
                                     <div className="label-caps">
@@ -608,6 +667,14 @@ export default function Dashboard() {
                     </div>
                 )}
             </Card>
+
+            {showScoreCard && (
+                <ScoreCard
+                    stats={stats}
+                    evaluation={evaluation}
+                    onClose={() => setShowScoreCard(false)}
+                />
+            )}
         </div>
     );
 }
