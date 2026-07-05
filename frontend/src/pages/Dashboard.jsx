@@ -13,8 +13,10 @@ import {
     BarChart,
     Bar,
 } from "recharts";
-import { Flame, TrendingUp, Target, Activity } from "lucide-react";
-import { Link } from "react-router-dom";
+import { Flame, TrendingUp, Target, Activity, Sparkles, Loader2, ThumbsUp, AlertTriangle, Lightbulb, PlusCircle } from "lucide-react";
+import { Link, useNavigate } from "react-router-dom";
+import { Button } from "@/components/ui/button";
+import { toast } from "sonner";
 
 const CHART_HEIGHT = 280;
 const AXIS_TICK = { fontSize: 11 };
@@ -63,24 +65,70 @@ export default function Dashboard() {
     const [stats, setStats] = useState(null);
     const [sessions, setSessions] = useState([]);
     const [loadError, setLoadError] = useState(null);
+    const [range, setRange] = useState(14);
+    const [evaluation, setEvaluation] = useState(null);
+    const [evalLoading, setEvalLoading] = useState(false);
+    const navigate = useNavigate();
 
     const load = useCallback(async () => {
         try {
             setLoadError(null);
-            const [s, sess] = await Promise.all([
-                api.get("/dashboard/stats").then((r) => r.data),
+            const [s, sess, latestEval] = await Promise.all([
+                api.get(`/dashboard/stats?days=${range}`).then((r) => r.data),
                 api.get("/sessions?limit=10").then((r) => r.data),
+                api
+                    .get("/dashboard/evaluate/latest")
+                    .then((r) => r.data)
+                    .catch(() => null),
             ]);
             setStats(s);
             setSessions(sess);
+            if (latestEval && latestEval.response) {
+                setEvaluation(latestEval.response);
+            }
         } catch (e) {
             setLoadError(e?.message || "Failed to load dashboard");
         }
-    }, []);
+    }, [range]);
 
     useEffect(() => {
         load();
     }, [load]);
+
+    const runEvaluation = async () => {
+        setEvalLoading(true);
+        try {
+            const r = await api.post("/dashboard/evaluate");
+            if (r.data?.empty) {
+                toast.info(r.data.message);
+                setEvaluation(null);
+            } else {
+                setEvaluation(r.data);
+                toast.success("Performance evaluation ready");
+            }
+        } catch (e) {
+            if (e?.response?.status === 429) {
+                toast.error("Rate limit reached. Try again in an hour.");
+            } else {
+                toast.error("Evaluation failed. Try again later.");
+            }
+        } finally {
+            setEvalLoading(false);
+        }
+    };
+
+    const addSuggestedGoal = async (goal) => {
+        try {
+            await api.post("/goals", {
+                title: goal.title,
+                description: goal.why,
+                milestones: goal.milestones,
+            });
+            toast.success(`Goal "${goal.title}" added to planner`);
+        } catch (e) {
+            toast.error("Could not add goal");
+        }
+    };
 
     if (loadError) {
         return (
@@ -171,20 +219,42 @@ export default function Dashboard() {
                     data-testid="chart-trend"
                     className="p-6 lg:col-span-2 border-border"
                 >
-                    <div className="flex items-center justify-between mb-4">
+                    <div className="flex items-center justify-between mb-4 flex-wrap gap-3">
                         <div>
                             <div className="label-caps">accuracy trend</div>
                             <h3 className="font-display text-xl font-medium mt-1">
-                                Last 14 days
+                                Last {range} days
                             </h3>
                         </div>
-                        <Badge variant="outline" data-testid="badge-avg-accuracy">
-                            {stats.avg_accuracy}% avg
-                        </Badge>
+                        <div className="flex items-center gap-2">
+                            <div
+                                data-testid="range-selector"
+                                className="inline-flex bg-muted rounded-md p-0.5"
+                            >
+                                {[7, 14, 30].map((d) => (
+                                    <button
+                                        key={d}
+                                        data-testid={`range-${d}d`}
+                                        onClick={() => setRange(d)}
+                                        className={[
+                                            "px-3 py-1 text-xs font-medium rounded transition-colors",
+                                            range === d
+                                                ? "bg-background text-foreground shadow-sm"
+                                                : "text-muted-foreground hover:text-foreground",
+                                        ].join(" ")}
+                                    >
+                                        {d}d
+                                    </button>
+                                ))}
+                            </div>
+                            <Badge variant="outline" data-testid="badge-avg-accuracy">
+                                {stats.avg_accuracy}% avg
+                            </Badge>
+                        </div>
                     </div>
                     <div style={{ width: "100%", height: CHART_HEIGHT }}>
                         <ResponsiveContainer>
-                            <LineChart data={stats.trend_14d}>
+                            <LineChart data={stats.trend || stats.trend_14d}>
                                 <CartesianGrid
                                     stroke={GRID_STROKE}
                                     strokeDasharray="3 3"
@@ -252,6 +322,219 @@ export default function Dashboard() {
                     </div>
                 </Card>
             </div>
+
+            <Card
+                data-testid="ai-coach"
+                className="p-6 border-border bg-gradient-to-br from-card to-accent/10"
+            >
+                <div className="flex items-start justify-between flex-wrap gap-4 mb-6">
+                    <div className="flex items-start gap-4">
+                        <div className="w-11 h-11 rounded-lg bg-primary text-primary-foreground grid place-items-center shrink-0">
+                            <Sparkles className="w-5 h-5" aria-hidden="true" />
+                        </div>
+                        <div>
+                            <div className="label-caps">ai performance coach</div>
+                            <h3 className="font-display text-2xl font-medium mt-1">
+                                Evaluate and optimize.
+                            </h3>
+                            <p className="text-sm text-muted-foreground mt-1 max-w-xl">
+                                Claude analyzes your session history and returns a
+                                grade, strengths, weaknesses, and personalized
+                                goals to help you level up.
+                            </p>
+                        </div>
+                    </div>
+                    <Button
+                        data-testid="ai-evaluate-btn"
+                        onClick={runEvaluation}
+                        disabled={evalLoading}
+                        className="min-w-[180px]"
+                    >
+                        {evalLoading ? (
+                            <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                        ) : (
+                            <Sparkles className="w-4 h-4 mr-2" />
+                        )}
+                        {evalLoading
+                            ? "Analyzing…"
+                            : evaluation
+                              ? "Re-evaluate"
+                              : "Evaluate my performance"}
+                    </Button>
+                </div>
+
+                {!evaluation ? (
+                    <div
+                        data-testid="ai-coach-empty"
+                        className="text-sm text-muted-foreground border border-dashed border-border rounded-md p-6 text-center"
+                    >
+                        Complete at least 3 training sessions, then tap
+                        Evaluate to generate a personalized report.
+                    </div>
+                ) : (
+                    <div data-testid="ai-coach-result" className="space-y-6">
+                        <div className="flex items-center gap-4 flex-wrap">
+                            <div
+                                data-testid="ai-grade"
+                                className="w-20 h-20 rounded-lg bg-primary text-primary-foreground grid place-items-center font-display text-4xl font-light"
+                            >
+                                {evaluation.grade || "B"}
+                            </div>
+                            <div className="flex-1 min-w-[240px]">
+                                <div className="label-caps">assessment</div>
+                                <p className="mt-1 text-base leading-relaxed">
+                                    {evaluation.overall_assessment}
+                                </p>
+                            </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                            {evaluation.strengths?.length > 0 && (
+                                <div data-testid="ai-strengths">
+                                    <div className="flex items-center gap-2 mb-3">
+                                        <ThumbsUp className="w-4 h-4 text-accent-foreground" />
+                                        <div className="label-caps">strengths</div>
+                                    </div>
+                                    <ul className="space-y-2 text-sm">
+                                        {evaluation.strengths.map((s) => (
+                                            <li key={s.module + s.note} className="flex gap-2">
+                                                <Badge variant="secondary" className="shrink-0">
+                                                    {s.module}
+                                                </Badge>
+                                                <span>{s.note}</span>
+                                            </li>
+                                        ))}
+                                    </ul>
+                                </div>
+                            )}
+                            {evaluation.weaknesses?.length > 0 && (
+                                <div data-testid="ai-weaknesses">
+                                    <div className="flex items-center gap-2 mb-3">
+                                        <AlertTriangle className="w-4 h-4 text-primary" />
+                                        <div className="label-caps">focus areas</div>
+                                    </div>
+                                    <ul className="space-y-2 text-sm">
+                                        {evaluation.weaknesses.map((w) => (
+                                            <li key={w.module + w.note} className="flex gap-2">
+                                                <Badge variant="outline" className="shrink-0">
+                                                    {w.module}
+                                                </Badge>
+                                                <span>{w.note}</span>
+                                            </li>
+                                        ))}
+                                    </ul>
+                                </div>
+                            )}
+                        </div>
+
+                        {evaluation.optimizations?.length > 0 && (
+                            <div data-testid="ai-optimizations">
+                                <div className="flex items-center gap-2 mb-3">
+                                    <Lightbulb className="w-4 h-4 text-primary" />
+                                    <div className="label-caps">
+                                        how to optimize
+                                    </div>
+                                </div>
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                                    {evaluation.optimizations.map((o) => (
+                                        <div
+                                            key={o.tip}
+                                            className="flex items-start gap-3 p-3 rounded-md bg-background/50 border border-border"
+                                        >
+                                            <Badge
+                                                className={
+                                                    o.impact === "high"
+                                                        ? "bg-primary text-primary-foreground"
+                                                        : o.impact === "medium"
+                                                          ? "bg-accent text-accent-foreground"
+                                                          : "bg-secondary text-secondary-foreground"
+                                                }
+                                            >
+                                                {o.impact}
+                                            </Badge>
+                                            <span className="text-sm">
+                                                {o.tip}
+                                            </span>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        )}
+
+                        {evaluation.suggested_goals?.length > 0 && (
+                            <div data-testid="ai-suggested-goals">
+                                <div className="flex items-center gap-2 mb-3">
+                                    <Target className="w-4 h-4 text-primary" />
+                                    <div className="label-caps">
+                                        suggested goals
+                                    </div>
+                                </div>
+                                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                                    {evaluation.suggested_goals.map(
+                                        (g, idx) => (
+                                            <div
+                                                key={g.title}
+                                                data-testid={`suggested-goal-${idx}`}
+                                                className="flex flex-col justify-between p-4 rounded-md bg-background border border-border hover:border-primary/40 transition-colors"
+                                            >
+                                                <div>
+                                                    <h4 className="font-display text-base font-medium leading-tight">
+                                                        {g.title}
+                                                    </h4>
+                                                    <p className="text-xs text-muted-foreground mt-2 leading-relaxed">
+                                                        {g.why}
+                                                    </p>
+                                                    <ul className="mt-3 space-y-1 text-xs">
+                                                        {g.milestones?.map(
+                                                            (m) => (
+                                                                <li
+                                                                    key={m}
+                                                                    className="flex gap-1"
+                                                                >
+                                                                    <span className="text-primary">
+                                                                        ·
+                                                                    </span>
+                                                                    <span>
+                                                                        {m}
+                                                                    </span>
+                                                                </li>
+                                                            ),
+                                                        )}
+                                                    </ul>
+                                                </div>
+                                                <div className="flex gap-2 mt-4">
+                                                    <Button
+                                                        data-testid={`add-goal-${idx}`}
+                                                        variant="outline"
+                                                        size="sm"
+                                                        onClick={() =>
+                                                            addSuggestedGoal(g)
+                                                        }
+                                                        className="flex-1"
+                                                    >
+                                                        <PlusCircle className="w-3 h-3 mr-1" />
+                                                        Add
+                                                    </Button>
+                                                    <Button
+                                                        data-testid={`view-planner-${idx}`}
+                                                        variant="ghost"
+                                                        size="sm"
+                                                        onClick={() =>
+                                                            navigate("/planner")
+                                                        }
+                                                    >
+                                                        Plan
+                                                    </Button>
+                                                </div>
+                                            </div>
+                                        ),
+                                    )}
+                                </div>
+                            </div>
+                        )}
+                    </div>
+                )}
+            </Card>
 
             <Card data-testid="session-history" className="p-6 border-border">
                 <div className="flex items-center justify-between mb-4">

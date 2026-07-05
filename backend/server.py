@@ -392,7 +392,8 @@ async def latest_recommendation():
 # ============ Dashboard Stats ============
 
 @api_router.get("/dashboard/stats")
-async def dashboard_stats():
+async def dashboard_stats(days: int = 14):
+    days = max(7, min(days, 90))
     all_sessions = await db.sessions.find(
         {"user_id": DEMO_USER}, {"_id": 0}
     ).sort("created_at", 1).to_list(2000)
@@ -412,26 +413,26 @@ async def dashboard_stats():
     cognitive_score = round(sum(module_avgs.values()) / len(module_avgs), 1)
 
     # Streak (consecutive days with at least one session)
-    days = sorted({s["created_at"][:10] for s in all_sessions}, reverse=True)
+    session_days = sorted({s["created_at"][:10] for s in all_sessions}, reverse=True)
     streak = 0
     today = datetime.now(timezone.utc).date()
-    for i, d in enumerate(days):
+    for i, d in enumerate(session_days):
         expected = (today - timedelta(days=i)).isoformat()
         if d == expected:
             streak += 1
         else:
             break
 
-    # Score trend last 14 days
+    # Score trend last N days
     trend_map = {}
     for s in all_sessions:
         day = s["created_at"][:10]
         trend_map.setdefault(day, []).append(s.get("accuracy", 0))
-    last_14 = []
-    for i in range(13, -1, -1):
+    trend = []
+    for i in range(days - 1, -1, -1):
         day = (today - timedelta(days=i)).isoformat()
         vals = trend_map.get(day, [])
-        last_14.append({
+        trend.append({
             "date": day,
             "avg_accuracy": round(sum(vals) / len(vals), 1) if vals else 0,
             "sessions": len(vals),
@@ -455,10 +456,132 @@ async def dashboard_stats():
         "avg_accuracy": avg_accuracy,
         "streak_days": streak,
         "module_breakdown": module_counts,
-        "trend_14d": last_14,
+        "trend": trend,
+        "trend_14d": trend,  # backward-compat alias
+        "trend_days": days,
         "tasks_today": tasks_today,
         "tasks_done_today": tasks_done_today,
     }
+
+
+# ============ AI Performance Evaluation ============
+
+@api_router.post("/dashboard/evaluate")
+@limiter.limit("10/hour;40/day")
+async def evaluate_performance(request: Request):
+    """Claude-powered performance evaluation with actionable optimization tips
+    and suggested goals. Rate-limited to protect LLM credits.
+    """
+    from emergentintegrations.llm.chat import LlmChat, UserMessage
+
+    api_key = os.environ.get("EMERGENT_LLM_KEY")
+    if not api_key:
+        raise HTTPException(500, "LLM key not configured")
+
+    sessions = await db.sessions.find(
+        {"user_id": DEMO_USER}, {"_id": 0}
+    ).sort("created_at", -1).to_list(60)
+
+    if len(sessions) < 3:
+        return {
+            "empty": True,
+            "message": f"Log at least 3 training sessions to unlock personalized evaluation ({len(sessions)}/3 so far).",
+            "sessions_logged": len(sessions),
+        }
+
+    # Aggregate compact stats to feed the LLM
+    by_module = {"memory": [], "attention": [], "problem_solving": [], "n_back": []}
+    for s in sessions:
+        if s["module"] in by_module:
+            by_module[s["module"]].append(s.get("accuracy", 0))
+    module_summary = {
+        k: {
+            "sessions": len(v),
+            "avg_accuracy": round(sum(v) / len(v), 1) if v else 0,
+            "best": max(v) if v else 0,
+            "worst": min(v) if v else 0,
+        }
+        for k, v in by_module.items()
+    }
+    payload = {
+        "recent_sessions": [
+            {
+                "module": s["module"],
+                "accuracy": s.get("accuracy", 0),
+                "score": s.get("score", 0),
+                "date": s.get("created_at", "")[:10],
+            }
+            for s in sessions[:30]
+        ],
+        "by_module": module_summary,
+        "total_sessions": len(sessions),
+    }
+
+    system = (
+        "You are a certified cognitive performance coach analyzing brain-training data. "
+        "Assess the user's strengths, weaknesses, and give concrete, evidence-informed "
+        "optimizations plus SMART goal suggestions. Modules: memory (card matching), "
+        "attention (reaction time), problem_solving (arithmetic), n_back (working memory). "
+        "Return STRICTLY valid JSON, no markdown, no code fences, matching this schema: "
+        '{"grade": "A+"|"A"|"B"|"C"|"D", '
+        '"overall_assessment": str, '
+        '"strengths": [{"module": str, "note": str}], '
+        '"weaknesses": [{"module": str, "note": str}], '
+        '"optimizations": [{"tip": str, "impact": "high"|"medium"|"low"}], '
+        '"suggested_goals": [{"title": str, "why": str, "milestones": [str]}]}. '
+        "Include 2-3 strengths, 2-3 weaknesses, 4-6 optimizations, and 3 suggested goals "
+        "each with 3 concrete milestones. Grade reflects composite performance."
+    )
+
+    chat = LlmChat(
+        api_key=api_key,
+        session_id=f"eval-{uuid.uuid4()}",
+        system_message=system,
+    ).with_model("anthropic", "claude-sonnet-4-5-20250929")
+
+    try:
+        raw = await chat.send_message(UserMessage(text=json.dumps(payload)))
+    except Exception:
+        logger.exception("LLM failure on /dashboard/evaluate")
+        raise HTTPException(502, "Evaluation service temporarily unavailable")
+
+    text = raw if isinstance(raw, str) else str(raw)
+    text = text.strip()
+    if text.startswith("```"):
+        text = text.strip("`")
+        if text.lower().startswith("json"):
+            text = text[4:]
+    text = text.strip()
+
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError:
+        data = {
+            "grade": "B",
+            "overall_assessment": text[:400],
+            "strengths": [],
+            "weaknesses": [],
+            "optimizations": [],
+            "suggested_goals": [],
+        }
+
+    doc = {
+        "id": str(uuid.uuid4()),
+        "user_id": DEMO_USER,
+        "payload": payload,
+        "response": data,
+        "created_at": now_iso(),
+    }
+    await db.evaluations.insert_one(doc)
+    return {"id": doc["id"], **data}
+
+
+@api_router.get("/dashboard/evaluate/latest")
+async def latest_evaluation():
+    doc = await db.evaluations.find_one(
+        {"user_id": DEMO_USER}, {"_id": 0}, sort=[("created_at", -1)]
+    )
+    return doc or {}
 
 
 @api_router.get("/")
