@@ -30,6 +30,12 @@ const TOOLTIP_STYLE = {
     borderRadius: 8,
     fontSize: 12,
 };
+const IMPACT_STYLES = {
+    high: "bg-primary text-primary-foreground",
+    medium: "bg-accent text-accent-foreground",
+    low: "bg-secondary text-secondary-foreground",
+};
+
 const AXIS_STROKE = "hsl(var(--muted-foreground))";
 const GRID_STROKE = "hsl(var(--border))";
 
@@ -443,11 +449,8 @@ export default function Dashboard() {
                                         >
                                             <Badge
                                                 className={
-                                                    o.impact === "high"
-                                                        ? "bg-primary text-primary-foreground"
-                                                        : o.impact === "medium"
-                                                          ? "bg-accent text-accent-foreground"
-                                                          : "bg-secondary text-secondary-foreground"
+                                                    IMPACT_STYLES[o.impact] ??
+                                                    IMPACT_STYLES.low
                                                 }
                                             >
                                                 {o.impact}
