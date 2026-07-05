@@ -1,4 +1,4 @@
-from fastapi import FastAPI, APIRouter, HTTPException, Request
+from fastapi import FastAPI, APIRouter, HTTPException, Request, Depends, Response
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
@@ -8,6 +8,7 @@ from slowapi.errors import RateLimitExceeded
 import os
 import logging
 import json
+import httpx
 from pathlib import Path
 from pydantic import BaseModel, Field
 from typing import List, Optional, Literal
@@ -53,6 +54,58 @@ api_router = APIRouter(prefix="/api")
 
 DEMO_USER = "demo-user"
 MAX_LIST_LIMIT = 500
+EMERGENT_AUTH_URL = "https://demobackend.emergentagent.com/auth/v1/env/oauth/session-data"
+SESSION_TTL_DAYS = 7
+
+
+# ============ Auth models & dependency ============
+
+class User(BaseModel):
+    user_id: str
+    email: str
+    name: str
+    picture: Optional[str] = None
+    created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+
+
+async def get_current_user_id(request: Request) -> str:
+    """Resolve current user id from session cookie or Bearer token.
+    Falls back to DEMO_USER when unauthenticated (guest mode)."""
+    token = request.cookies.get("session_token")
+    if not token:
+        auth = request.headers.get("authorization", "")
+        if auth.lower().startswith("bearer "):
+            token = auth[7:].strip()
+    if not token:
+        return DEMO_USER
+
+    sess = await db.user_sessions.find_one({"session_token": token}, {"_id": 0})
+    if not sess:
+        return DEMO_USER
+    expires_at = sess.get("expires_at")
+    if isinstance(expires_at, str):
+        try:
+            expires_at = datetime.fromisoformat(expires_at)
+        except Exception:
+            return DEMO_USER
+    if expires_at and expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+    if expires_at and expires_at < datetime.now(timezone.utc):
+        return DEMO_USER
+    return sess["user_id"]
+
+
+async def require_user_id(request: Request) -> str:
+    """Same as get_current_user_id but 401s when no valid session."""
+    uid = await get_current_user_id(request)
+    if uid == DEMO_USER and not (
+        request.cookies.get("session_token") or request.headers.get("authorization")
+    ):
+        raise HTTPException(401, "Not authenticated")
+    if uid == DEMO_USER:
+        # token was present but invalid/expired
+        raise HTTPException(401, "Session expired")
+    return uid
 
 
 def now_iso() -> str:
@@ -165,16 +218,16 @@ class RecommendationRequest(BaseModel):
 # ============ Sessions (Training) ============
 
 @api_router.post("/sessions", response_model=Session)
-async def create_session(payload: SessionCreate):
+async def create_session(payload: SessionCreate, user_id: str = Depends(get_current_user_id)):
     s = Session(**payload.model_dump())
     await db.sessions.insert_one(s.model_dump())
     return s
 
 
 @api_router.get("/sessions", response_model=List[Session])
-async def list_sessions(limit: int = 100, module: Optional[str] = None):
+async def list_sessions(limit: int = 100, module: Optional[str] = None, user_id: str = Depends(get_current_user_id)):
     limit = max(1, min(limit, MAX_LIST_LIMIT))
-    q = {"user_id": DEMO_USER}
+    q = {"user_id": user_id}
     if module:
         q["module"] = module
     docs = await db.sessions.find(q, {"_id": 0}).sort("created_at", -1).to_list(limit)
@@ -184,15 +237,15 @@ async def list_sessions(limit: int = 100, module: Optional[str] = None):
 # ============ Tasks (Planner) ============
 
 @api_router.post("/tasks", response_model=Task)
-async def create_task(payload: TaskCreate):
+async def create_task(payload: TaskCreate, user_id: str = Depends(get_current_user_id)):
     t = Task(**payload.model_dump())
     await db.tasks.insert_one(t.model_dump())
     return t
 
 
 @api_router.get("/tasks", response_model=List[Task])
-async def list_tasks(date: Optional[str] = None):
-    q = {"user_id": DEMO_USER}
+async def list_tasks(date: Optional[str] = None, user_id: str = Depends(get_current_user_id)):
+    q = {"user_id": user_id}
     if date:
         q["scheduled_date"] = date
     docs = await db.tasks.find(q, {"_id": 0}).sort("scheduled_date", 1).to_list(500)
@@ -200,12 +253,12 @@ async def list_tasks(date: Optional[str] = None):
 
 
 @api_router.patch("/tasks/{task_id}", response_model=Task)
-async def update_task(task_id: str, payload: TaskUpdate):
+async def update_task(task_id: str, payload: TaskUpdate, user_id: str = Depends(get_current_user_id)):
     update = {k: v for k, v in payload.model_dump().items() if v is not None}
     if not update:
         raise HTTPException(400, "No fields to update")
     res = await db.tasks.find_one_and_update(
-        {"id": task_id, "user_id": DEMO_USER},
+        {"id": task_id, "user_id": user_id},
         {"$set": update},
         return_document=True,
         projection={"_id": 0},
@@ -216,8 +269,8 @@ async def update_task(task_id: str, payload: TaskUpdate):
 
 
 @api_router.delete("/tasks/{task_id}")
-async def delete_task(task_id: str):
-    r = await db.tasks.delete_one({"id": task_id, "user_id": DEMO_USER})
+async def delete_task(task_id: str, user_id: str = Depends(get_current_user_id)):
+    r = await db.tasks.delete_one({"id": task_id, "user_id": user_id})
     if r.deleted_count == 0:
         raise HTTPException(404, "Task not found")
     return {"ok": True}
@@ -226,7 +279,7 @@ async def delete_task(task_id: str):
 # ============ Goals ============
 
 @api_router.post("/goals", response_model=Goal)
-async def create_goal(payload: GoalCreate):
+async def create_goal(payload: GoalCreate, user_id: str = Depends(get_current_user_id)):
     milestones = [Milestone(title=m) for m in payload.milestones]
     g = Goal(
         title=payload.title,
@@ -239,13 +292,13 @@ async def create_goal(payload: GoalCreate):
 
 
 @api_router.get("/goals", response_model=List[Goal])
-async def list_goals():
-    docs = await db.goals.find({"user_id": DEMO_USER}, {"_id": 0}).sort("created_at", -1).to_list(200)
+async def list_goals(user_id: str = Depends(get_current_user_id)):
+    docs = await db.goals.find({"user_id": user_id}, {"_id": 0}).sort("created_at", -1).to_list(200)
     return [Goal(**d) for d in docs]
 
 
 @api_router.patch("/goals/{goal_id}", response_model=Goal)
-async def update_goal(goal_id: str, payload: GoalUpdate):
+async def update_goal(goal_id: str, payload: GoalUpdate, user_id: str = Depends(get_current_user_id)):
     update = {}
     data = payload.model_dump()
     for k in ("title", "description", "target_date"):
@@ -256,7 +309,7 @@ async def update_goal(goal_id: str, payload: GoalUpdate):
     if not update:
         raise HTTPException(400, "No fields to update")
     res = await db.goals.find_one_and_update(
-        {"id": goal_id, "user_id": DEMO_USER},
+        {"id": goal_id, "user_id": user_id},
         {"$set": update},
         return_document=True,
         projection={"_id": 0},
@@ -267,8 +320,8 @@ async def update_goal(goal_id: str, payload: GoalUpdate):
 
 
 @api_router.delete("/goals/{goal_id}")
-async def delete_goal(goal_id: str):
-    r = await db.goals.delete_one({"id": goal_id, "user_id": DEMO_USER})
+async def delete_goal(goal_id: str, user_id: str = Depends(get_current_user_id)):
+    r = await db.goals.delete_one({"id": goal_id, "user_id": user_id})
     if r.deleted_count == 0:
         raise HTTPException(404, "Goal not found")
     return {"ok": True}
@@ -277,22 +330,22 @@ async def delete_goal(goal_id: str):
 # ============ Diet & Supplements ============
 
 @api_router.post("/diet/logs", response_model=DietLog)
-async def create_diet_log(payload: DietLogCreate):
+async def create_diet_log(payload: DietLogCreate, user_id: str = Depends(get_current_user_id)):
     d = DietLog(**payload.model_dump())
     await db.diet_logs.insert_one(d.model_dump())
     return d
 
 
 @api_router.get("/diet/logs", response_model=List[DietLog])
-async def list_diet_logs(limit: int = 200):
+async def list_diet_logs(limit: int = 200, user_id: str = Depends(get_current_user_id)):
     limit = max(1, min(limit, MAX_LIST_LIMIT))
-    docs = await db.diet_logs.find({"user_id": DEMO_USER}, {"_id": 0}).sort("created_at", -1).to_list(limit)
+    docs = await db.diet_logs.find({"user_id": user_id}, {"_id": 0}).sort("created_at", -1).to_list(limit)
     return [DietLog(**d) for d in docs]
 
 
 @api_router.delete("/diet/logs/{log_id}")
-async def delete_diet_log(log_id: str):
-    r = await db.diet_logs.delete_one({"id": log_id, "user_id": DEMO_USER})
+async def delete_diet_log(log_id: str, user_id: str = Depends(get_current_user_id)):
+    r = await db.diet_logs.delete_one({"id": log_id, "user_id": user_id})
     if r.deleted_count == 0:
         raise HTTPException(404, "Log not found")
     return {"ok": True}
@@ -300,7 +353,7 @@ async def delete_diet_log(log_id: str):
 
 @api_router.post("/diet/recommend")
 @limiter.limit("5/hour;30/day")
-async def diet_recommend(request: Request, req: RecommendationRequest):
+async def diet_recommend(request: Request, req: RecommendationRequest, user_id: str = Depends(get_current_user_id)):
     """Use Claude Sonnet 4.5 to generate personalized diet/supplement recommendations.
 
     Rate-limited per client IP to prevent LLM credit drain by abusive callers.
@@ -372,7 +425,7 @@ async def diet_recommend(request: Request, req: RecommendationRequest):
     # Persist last recommendation
     doc = {
         "id": str(uuid.uuid4()),
-        "user_id": DEMO_USER,
+        "user_id": user_id,
         "request": req.model_dump(),
         "response": data,
         "created_at": now_iso(),
@@ -382,9 +435,9 @@ async def diet_recommend(request: Request, req: RecommendationRequest):
 
 
 @api_router.get("/diet/recommend/latest")
-async def latest_recommendation():
+async def latest_recommendation(user_id: str = Depends(get_current_user_id)):
     doc = await db.diet_recs.find_one(
-        {"user_id": DEMO_USER}, {"_id": 0}, sort=[("created_at", -1)]
+        {"user_id": user_id}, {"_id": 0}, sort=[("created_at", -1)]
     )
     return doc or {}
 
@@ -392,10 +445,10 @@ async def latest_recommendation():
 # ============ Dashboard Stats ============
 
 @api_router.get("/dashboard/stats")
-async def dashboard_stats(days: int = 14):
+async def dashboard_stats(days: int = 14, user_id: str = Depends(get_current_user_id)):
     days = max(7, min(days, 90))
     all_sessions = await db.sessions.find(
-        {"user_id": DEMO_USER}, {"_id": 0}
+        {"user_id": user_id}, {"_id": 0}
     ).sort("created_at", 1).to_list(2000)
 
     total_sessions = len(all_sessions)
@@ -446,8 +499,8 @@ async def dashboard_stats(days: int = 14):
 
     # Tasks completion today
     today_iso = today.isoformat()
-    tasks_today = await db.tasks.count_documents({"user_id": DEMO_USER, "scheduled_date": today_iso})
-    tasks_done_today = await db.tasks.count_documents({"user_id": DEMO_USER, "scheduled_date": today_iso, "completed": True})
+    tasks_today = await db.tasks.count_documents({"user_id": user_id, "scheduled_date": today_iso})
+    tasks_done_today = await db.tasks.count_documents({"user_id": user_id, "scheduled_date": today_iso, "completed": True})
 
     return {
         "cognitive_score": cognitive_score,
@@ -515,13 +568,13 @@ def _calculate_impact(all_sessions: list, today) -> dict:
 
 
 @api_router.get("/training/adaptive/{module}")
-async def adaptive_difficulty(module: str):
+async def adaptive_difficulty(module: str, user_id: str = Depends(get_current_user_id)):
     """Suggest a next-difficulty `n` for n_back / dual_n_back based on recent accuracy."""
     if module not in ("n_back", "dual_n_back"):
         raise HTTPException(400, "Adaptive difficulty is only for n_back and dual_n_back")
 
     recent = await db.sessions.find(
-        {"user_id": DEMO_USER, "module": module}, {"_id": 0}
+        {"user_id": user_id, "module": module}, {"_id": 0}
     ).sort("created_at", -1).to_list(3)
 
     if len(recent) < 2:
@@ -553,7 +606,7 @@ async def adaptive_difficulty(module: str):
 
 @api_router.post("/dashboard/evaluate")
 @limiter.limit("10/hour;40/day")
-async def evaluate_performance(request: Request):
+async def evaluate_performance(request: Request, user_id: str = Depends(get_current_user_id)):
     """Claude-powered performance evaluation with actionable optimization tips
     and suggested goals. Rate-limited to protect LLM credits.
     """
@@ -564,7 +617,7 @@ async def evaluate_performance(request: Request):
         raise HTTPException(500, "LLM key not configured")
 
     sessions = await db.sessions.find(
-        {"user_id": DEMO_USER}, {"_id": 0}
+        {"user_id": user_id}, {"_id": 0}
     ).sort("created_at", -1).to_list(60)
 
     if len(sessions) < 3:
@@ -653,7 +706,7 @@ async def evaluate_performance(request: Request):
 
     doc = {
         "id": str(uuid.uuid4()),
-        "user_id": DEMO_USER,
+        "user_id": user_id,
         "payload": payload,
         "response": data,
         "created_at": now_iso(),
@@ -663,9 +716,9 @@ async def evaluate_performance(request: Request):
 
 
 @api_router.get("/dashboard/evaluate/latest")
-async def latest_evaluation():
+async def latest_evaluation(user_id: str = Depends(get_current_user_id)):
     doc = await db.evaluations.find_one(
-        {"user_id": DEMO_USER}, {"_id": 0}, sort=[("created_at", -1)]
+        {"user_id": user_id}, {"_id": 0}, sort=[("created_at", -1)]
     )
     return doc or {}
 
@@ -673,6 +726,98 @@ async def latest_evaluation():
 @api_router.get("/")
 async def root():
     return {"service": "NeuroBoost", "status": "ok"}
+
+
+# ============ Auth ============
+
+@api_router.post("/auth/session")
+async def create_session_from_google(request: Request, response: Response):
+    """Exchange an Emergent session_id (from OAuth redirect) for a durable session token."""
+    session_id = request.headers.get("x-session-id")
+    if not session_id:
+        raise HTTPException(400, "Missing X-Session-ID header")
+
+    async with httpx.AsyncClient(timeout=15) as client:
+        try:
+            r = await client.get(
+                EMERGENT_AUTH_URL,
+                headers={"X-Session-ID": session_id},
+            )
+            r.raise_for_status()
+        except Exception:
+            logger.exception("Emergent auth exchange failed")
+            raise HTTPException(401, "Invalid or expired session_id")
+        data = r.json()
+
+    email = data.get("email")
+    if not email:
+        raise HTTPException(502, "Emergent auth returned no email")
+
+    existing = await db.users.find_one({"email": email}, {"_id": 0})
+    if existing:
+        user_id = existing["user_id"]
+        await db.users.update_one(
+            {"user_id": user_id},
+            {"$set": {"name": data.get("name", existing.get("name", "")),
+                       "picture": data.get("picture", existing.get("picture"))}},
+        )
+    else:
+        user_id = f"user_{uuid.uuid4().hex[:12]}"
+        await db.users.insert_one({
+            "user_id": user_id,
+            "email": email,
+            "name": data.get("name", ""),
+            "picture": data.get("picture"),
+            "created_at": datetime.now(timezone.utc).isoformat(),
+        })
+
+    session_token = data.get("session_token") or f"tok_{uuid.uuid4().hex}"
+    expires_at = datetime.now(timezone.utc) + timedelta(days=SESSION_TTL_DAYS)
+    await db.user_sessions.insert_one({
+        "user_id": user_id,
+        "session_token": session_token,
+        "expires_at": expires_at,
+        "created_at": datetime.now(timezone.utc),
+    })
+
+    response.set_cookie(
+        key="session_token",
+        value=session_token,
+        httponly=True,
+        secure=True,
+        samesite="none",
+        path="/",
+        max_age=SESSION_TTL_DAYS * 24 * 60 * 60,
+    )
+
+    return {
+        "user_id": user_id,
+        "email": email,
+        "name": data.get("name", ""),
+        "picture": data.get("picture"),
+        "session_token": session_token,
+    }
+
+
+@api_router.get("/auth/me")
+async def whoami(user_id: str = Depends(require_user_id)):
+    doc = await db.users.find_one({"user_id": user_id}, {"_id": 0})
+    if not doc:
+        raise HTTPException(404, "User not found")
+    return doc
+
+
+@api_router.post("/auth/logout")
+async def logout(request: Request, response: Response):
+    token = request.cookies.get("session_token")
+    if not token:
+        auth = request.headers.get("authorization", "")
+        if auth.lower().startswith("bearer "):
+            token = auth[7:].strip()
+    if token:
+        await db.user_sessions.delete_one({"session_token": token})
+    response.delete_cookie("session_token", path="/", samesite="none", secure=True)
+    return {"ok": True}
 
 
 @api_router.get("/health/rate-limit")
@@ -710,7 +855,7 @@ app.include_router(api_router)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_credentials=False,
+    allow_credentials=True,
     allow_origins=os.environ.get('CORS_ORIGINS', '*').split(','),
     allow_methods=["*"],
     allow_headers=["*"],

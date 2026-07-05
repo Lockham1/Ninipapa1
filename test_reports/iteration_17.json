@@ -1,0 +1,38 @@
+{
+  "summary": "Iteration 17: Tested new Emergent Google Auth hybrid layer (guest DEMO_USER + Bearer/cookie authed). BACKEND (12/14 pytest passed): guest endpoints (/dashboard/stats, /sessions, /tasks, /goals, /diet/logs) correctly serve demo-user data unauthenticated (57 demo sessions confirmed). /auth/me returns 401 for guests, 200 with user doc for Bearer token. /auth/session returns 400 (missing X-Session-ID) and 401 (invalid id). /auth/logout deletes the user_sessions row; subsequent /auth/me → 401. Dashboard stats scoped correctly to authed user. FRONTEND: guest shows [data-testid=login-button]; authed cookie shows [data-testid=user-avatar]+[data-testid=user-name]+[data-testid=logout-button] and hides login; clicking login redirects to https://auth.emergentagent.com/?redirect=...; logout drops back to guest; AuthCallback fallback with fake session_id redirects to '/' as guest with no JS errors. FOUND 1 CRITICAL BACKEND BUG: all 4 CREATE endpoints (POST /api/sessions, /api/tasks, /api/goals, /api/diet/logs) IGNORE the injected user_id — they build the model from payload.model_dump() only, so user_id falls back to model default DEMO_USER. This means authed users' new writes are stored under 'demo-user' and pollute the public demo showcase.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "POST /api/sessions", "issue": "Ignores authenticated user_id from Depends(get_current_user_id); Session(**payload.model_dump()) uses model default DEMO_USER. Verified: authed POST returned created.user_id='demo-user'. Same bug in POST /api/tasks (Task(**payload.model_dump())), POST /api/goals (Goal(title=..., description=..., target_date=..., milestones=...) — user_id never passed), POST /api/diet/logs (DietLog(**payload.model_dump())). Authed writes leak into DEMO_USER — contaminates guest/demo view.", "priority": "CRITICAL"}
+    ],
+    "minor": [
+      {"endpoint": "OPTIONS /api/* (preflight via preview URL)", "issue": "Kubernetes ingress/Cloudflare layer overrides FastAPI CORS: returns 'access-control-allow-origin: *' AND 'access-control-allow-credentials: true' together (invalid per CORS spec — browsers reject). LOCAL FastAPI is correct (echoes specific origin). Not a functional issue because frontend + backend share same origin, but cross-origin credentialed clients (e.g. localhost:3000 in dev) will fail. Infra-layer, not app code."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Dashboard", "issues": ["Recharts warning 'width(-1) height(-1)' during initial mount — pre-existing, harmless."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_auth_hybrid.py",
+    "/app/test_reports/pytest/iter17_auth.xml"
+  ],
+  "action_items": [
+    "FIX: In POST /api/sessions, /api/tasks, /api/goals, /api/diet/logs — pass user_id into the model. Example: Session(user_id=user_id, **payload.model_dump()) and same for Task/DietLog. For Goal, add user_id=user_id kwarg. Without this fix, authed users cannot create private data — everything they write pollutes demo-user."
+  ],
+  "critical_code_review_comments": [
+    "server.py: Session/Task/Goal/DietLog models default user_id to DEMO_USER at the Pydantic layer, and CREATE handlers never override it with the Depends-injected user_id. This defeats the entire hybrid auth design.",
+    "server.py CORS: allow_origins from env is correct; if K8s ingress cannot be reconfigured, this preview-CORS oddity is external-only.",
+    "get_current_user_id gracefully falls back to DEMO_USER on invalid/expired token (guest degradation). require_user_id 401s only when a token header/cookie was actually sent but invalid — correct behavior for /auth/me."
+  ],
+  "updated_files": ["/app/backend/tests/test_auth_hybrid.py"],
+  "success_rate": {"backend": "12/14 pytest (86%) — 1 CRITICAL bug in create endpoints, 1 infra CORS quirk", "frontend": "100% (guest/authed/callback/logout all verified via data-testid)"},
+  "test_credentials": "Emergent Google Auth — no fixed accounts. Automated tests use MongoDB-injected sessions per /app/auth_testing.md.",
+  "seed_data_creation": "Test user + user_sessions injected via mongosh per fixture; cleaned up.",
+  "retest_needed": true,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "The critical create bug (user_id ignored) is the single fix required. After fix: rerun /app/backend/tests/test_auth_hybrid.py — TestAuthed::test_create_session_authed_isolated must pass. Also spot-check create_task/goal/diet_log with Bearer token: created.user_id must equal the authed user_id, and the created row must NOT appear in guest GET listings. Frontend already fully validated in iter17; no need to re-run unless auth-related changes.",
+  "rca of the issue": "Root cause: The hybrid auth refactor added `user_id: str = Depends(get_current_user_id)` to every route signature but only updated the QUERY paths (list/get/patch/delete use {'user_id': user_id} in Mongo filter). The CREATE paths still construct the Pydantic model from payload.model_dump() alone; Session/Task/Goal/DietLog all default user_id=DEMO_USER at the model level, so the injected user_id is silently discarded. Reproduction: (1) inject test session via mongosh, (2) POST /api/sessions with Authorization: Bearer <token>, (3) response shows user_id='demo-user' instead of test user id. Fix: pass user_id explicitly, e.g. `s = Session(user_id=user_id, **payload.model_dump())` in create_session, `t = Task(user_id=user_id, **payload.model_dump())` in create_task, add user_id=user_id to Goal(...) in create_goal, and `d = DietLog(user_id=user_id, **payload.model_dump())` in create_diet_log."
+}

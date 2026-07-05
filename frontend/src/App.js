@@ -4,6 +4,8 @@ import Layout from "@/components/Layout";
 import OnboardingBaseline, {
     useBaselineGate,
 } from "@/components/OnboardingBaseline";
+import AuthCallback from "@/components/AuthCallback";
+import { AuthProvider } from "@/lib/AuthContext";
 import Dashboard from "@/pages/Dashboard";
 import Training from "@/pages/Training";
 import Planner from "@/pages/Planner";
@@ -16,12 +18,21 @@ import DualNBackGame from "@/pages/games/DualNBackGame";
 
 export default function App() {
     const [baselineNeeded, dismissBaseline] = useBaselineGate();
+    // Synchronous session_id detection to prevent race conditions.
+    const isAuthCallback =
+        typeof window !== "undefined" &&
+        window.location.hash?.includes("session_id=");
     return (
         <div className="App" data-testid="app-root">
-            {baselineNeeded && (
-                <OnboardingBaseline onComplete={dismissBaseline} />
-            )}
-            <BrowserRouter>
+            <AuthProvider>
+                {isAuthCallback ? (
+                    <AuthCallback />
+                ) : (
+                    <>
+                        {baselineNeeded && (
+                            <OnboardingBaseline onComplete={dismissBaseline} />
+                        )}
+                        <BrowserRouter>
                 <Routes>
                     <Route element={<Layout />}>
                         <Route index element={<Dashboard />} />
@@ -36,6 +47,9 @@ export default function App() {
                     </Route>
                 </Routes>
             </BrowserRouter>
+                    </>
+                )}
+            </AuthProvider>
         </div>
     );
 }

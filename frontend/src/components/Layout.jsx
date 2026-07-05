@@ -5,8 +5,11 @@ import {
     Calendar,
     Leaf,
     Sparkles,
+    LogIn,
+    LogOut,
 } from "lucide-react";
 import { Toaster } from "sonner";
+import { useAuth } from "@/lib/AuthContext";
 
 const NAV = [
     { to: "/", label: "Dashboard", icon: LayoutDashboard, testId: "nav-dashboard" },
@@ -16,6 +19,7 @@ const NAV = [
 ];
 
 export default function Layout() {
+    const { user, login, logout } = useAuth();
     return (
         <div className="min-h-screen bg-background">
             <header
@@ -59,6 +63,45 @@ export default function Layout() {
                                 {n.label}
                             </NavLink>
                         ))}
+                        {user ? (
+                            <div className="flex items-center gap-2 ml-2 pl-3 border-l border-border">
+                                {user.picture ? (
+                                    <img
+                                        src={user.picture}
+                                        alt={user.name}
+                                        data-testid="user-avatar"
+                                        className="w-7 h-7 rounded-full border border-border"
+                                    />
+                                ) : (
+                                    <div className="w-7 h-7 rounded-full bg-accent grid place-items-center text-xs font-medium">
+                                        {(user.name || user.email || "?").charAt(0).toUpperCase()}
+                                    </div>
+                                )}
+                                <span
+                                    data-testid="user-name"
+                                    className="text-sm max-w-[100px] truncate"
+                                >
+                                    {user.name?.split(" ")[0] || user.email}
+                                </span>
+                                <button
+                                    data-testid="logout-button"
+                                    onClick={logout}
+                                    className="p-1.5 rounded-md hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
+                                    aria-label="Log out"
+                                >
+                                    <LogOut className="w-3.5 h-3.5" />
+                                </button>
+                            </div>
+                        ) : (
+                            <button
+                                data-testid="login-button"
+                                onClick={login}
+                                className="ml-2 px-3 py-2 rounded-md text-sm font-medium bg-primary text-primary-foreground hover:bg-primary/90 transition-colors flex items-center gap-2"
+                            >
+                                <LogIn className="w-4 h-4" />
+                                Sign in
+                            </button>
+                        )}
                     </nav>
                 </div>
                 <nav
