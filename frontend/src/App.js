@@ -9,6 +9,7 @@ import MemoryGame from "@/pages/games/MemoryGame";
 import ReactionGame from "@/pages/games/ReactionGame";
 import PuzzleGame from "@/pages/games/PuzzleGame";
 import NBackGame from "@/pages/games/NBackGame";
+import DualNBackGame from "@/pages/games/DualNBackGame";
 
 export default function App() {
     return (
@@ -22,6 +23,7 @@ export default function App() {
                         <Route path="/training/attention" element={<ReactionGame />} />
                         <Route path="/training/problem-solving" element={<PuzzleGame />} />
                         <Route path="/training/n-back" element={<NBackGame />} />
+                        <Route path="/training/dual-n-back" element={<DualNBackGame />} />
                         <Route path="/planner" element={<Planner />} />
                         <Route path="/diet" element={<Diet />} />
                     </Route>

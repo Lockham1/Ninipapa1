@@ -13,4 +13,5 @@ export const MODULES = {
     attention: { label: "Attention", color: "hsl(var(--chart-2))" },
     problem_solving: { label: "Problem Solving", color: "hsl(var(--chart-3))" },
     n_back: { label: "N-Back", color: "hsl(var(--chart-4))" },
+    dual_n_back: { label: "Dual N-Back", color: "hsl(var(--chart-5))" },
 };

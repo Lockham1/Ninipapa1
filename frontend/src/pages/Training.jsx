@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { Brain, Zap, Puzzle, Layers, ArrowRight } from "lucide-react";
+import { Brain, Zap, Puzzle, Layers, Ear, ArrowRight } from "lucide-react";
 import { Card } from "@/components/ui/card";
 
 const modules = [
@@ -42,6 +42,16 @@ const modules = [
         icon: Layers,
         tag: "n-back",
         testId: "module-n-back",
+    },
+    {
+        slug: "dual_n_back",
+        path: "/training/dual-n-back",
+        title: "Dual N-Back",
+        blurb:
+            "Track position AND spoken letter simultaneously. Jaeggi-style twin channel — the most demanding module for fluid intelligence.",
+        icon: Ear,
+        tag: "dual n-back",
+        testId: "module-dual-n-back",
     },
 ];
 

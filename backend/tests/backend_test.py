@@ -27,9 +27,9 @@ def test_dashboard_stats(client):
     assert "module_breakdown" in d
     mb = d["module_breakdown"]
     assert isinstance(mb, list)
-    assert len(mb) == 4
+    assert len(mb) == 5
     modules = {m["module"] for m in mb}
-    assert modules == {"memory", "attention", "problem_solving", "n_back"}
+    assert modules == {"memory", "attention", "problem_solving", "n_back", "dual_n_back"}
     assert "trend_14d" in d and len(d["trend_14d"]) == 14
     assert "cognitive_score" in d
 

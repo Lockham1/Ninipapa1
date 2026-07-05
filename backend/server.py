@@ -64,7 +64,7 @@ def now_iso() -> str:
 class Session(BaseModel):
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
     user_id: str = DEMO_USER
-    module: Literal["memory", "attention", "problem_solving", "n_back"]
+    module: Literal["memory", "attention", "problem_solving", "n_back", "dual_n_back"]
     score: int
     accuracy: float = 0.0  # 0-100
     duration_seconds: int = 0
@@ -73,7 +73,7 @@ class Session(BaseModel):
 
 
 class SessionCreate(BaseModel):
-    module: Literal["memory", "attention", "problem_solving", "n_back"]
+    module: Literal["memory", "attention", "problem_solving", "n_back", "dual_n_back"]
     score: int
     accuracy: float = 0.0
     duration_seconds: int = 0
@@ -405,7 +405,7 @@ async def dashboard_stats(days: int = 14):
     ) if total_sessions else 0.0
 
     # Cognitive Score: weighted composite (0-100)
-    by_module = {"memory": [], "attention": [], "problem_solving": [], "n_back": []}
+    by_module = {"memory": [], "attention": [], "problem_solving": [], "n_back": [], "dual_n_back": []}
     for s in all_sessions:
         if s["module"] in by_module:
             by_module[s["module"]].append(s.get("accuracy", 0))
@@ -490,7 +490,7 @@ async def evaluate_performance(request: Request):
         }
 
     # Aggregate compact stats to feed the LLM
-    by_module = {"memory": [], "attention": [], "problem_solving": [], "n_back": []}
+    by_module = {"memory": [], "attention": [], "problem_solving": [], "n_back": [], "dual_n_back": []}
     for s in sessions:
         if s["module"] in by_module:
             by_module[s["module"]].append(s.get("accuracy", 0))
@@ -521,7 +521,8 @@ async def evaluate_performance(request: Request):
         "You are a certified cognitive performance coach analyzing brain-training data. "
         "Assess the user's strengths, weaknesses, and give concrete, evidence-informed "
         "optimizations plus SMART goal suggestions. Modules: memory (card matching), "
-        "attention (reaction time), problem_solving (arithmetic), n_back (working memory). "
+        "attention (reaction time), problem_solving (arithmetic), n_back (working memory), "
+        "dual_n_back (Jaeggi-style dual n-back — position + audio letter). "
         "Return STRICTLY valid JSON, no markdown, no code fences, matching this schema: "
         '{"grade": "A+"|"A"|"B"|"C"|"D", '
         '"overall_assessment": str, '
