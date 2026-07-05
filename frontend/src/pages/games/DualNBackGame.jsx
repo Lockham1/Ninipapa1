@@ -66,7 +66,6 @@ function speak(letter, muted) {
         window.speechSynthesis.speak(utter);
     } catch (err) {
         // Speech synthesis is optional; log for observability but never block gameplay.
-        // eslint-disable-next-line no-console
         console.debug("SpeechSynthesis unavailable:", err?.message || err);
     }
 }
