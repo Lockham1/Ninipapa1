@@ -219,7 +219,7 @@ class RecommendationRequest(BaseModel):
 
 @api_router.post("/sessions", response_model=Session)
 async def create_session(payload: SessionCreate, user_id: str = Depends(get_current_user_id)):
-    s = Session(**payload.model_dump())
+    s = Session(user_id=user_id, **payload.model_dump())
     await db.sessions.insert_one(s.model_dump())
     return s
 
@@ -238,7 +238,7 @@ async def list_sessions(limit: int = 100, module: Optional[str] = None, user_id:
 
 @api_router.post("/tasks", response_model=Task)
 async def create_task(payload: TaskCreate, user_id: str = Depends(get_current_user_id)):
-    t = Task(**payload.model_dump())
+    t = Task(user_id=user_id, **payload.model_dump())
     await db.tasks.insert_one(t.model_dump())
     return t
 
@@ -282,6 +282,7 @@ async def delete_task(task_id: str, user_id: str = Depends(get_current_user_id))
 async def create_goal(payload: GoalCreate, user_id: str = Depends(get_current_user_id)):
     milestones = [Milestone(title=m) for m in payload.milestones]
     g = Goal(
+        user_id=user_id,
         title=payload.title,
         description=payload.description,
         target_date=payload.target_date,
@@ -331,7 +332,7 @@ async def delete_goal(goal_id: str, user_id: str = Depends(get_current_user_id))
 
 @api_router.post("/diet/logs", response_model=DietLog)
 async def create_diet_log(payload: DietLogCreate, user_id: str = Depends(get_current_user_id)):
-    d = DietLog(**payload.model_dump())
+    d = DietLog(user_id=user_id, **payload.model_dump())
     await db.diet_logs.insert_one(d.model_dump())
     return d
 

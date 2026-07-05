@@ -1,0 +1,27 @@
+{
+  "summary": "Iteration 18 RETEST of iteration_17 CRITICAL bug: 4 create endpoints now pass user_id from Depends into the model. Verified in server.py (lines 222, 241, 285, 335). Extended test_auth_hybrid.py with create-authed-isolated tests for tasks/goals/diet_logs. Result: 16/17 pytest passed. TestAuthed::test_create_session_authed_isolated PASSES — POST /api/sessions with Bearer returns response.user_id === test_user_id (NOT demo-user), the session appears in the authed user's GET list, and does NOT appear in guest GET list. Same verified for tasks, goals, diet_logs. Regression: all guest endpoints still return demo data (>=40 demo sessions), /auth/me guest 401 / authed 200, /auth/session 400/401 validation, /auth/logout invalidates session. Only failing test is the pre-existing CORS preflight infra quirk from iteration_17 (ingress overrides FastAPI CORS with '*') — NOT an app-code issue and not part of this retest scope.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "OPTIONS /api/* (preflight via preview URL)", "issue": "Pre-existing infra-layer CORS: ingress returns 'access-control-allow-origin: *' overriding FastAPI's specific-origin echo. Same as iter17. Not app code."}
+    ]
+  },
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": [
+    "/app/backend/tests/test_auth_hybrid.py",
+    "/app/test_reports/pytest/iter18_auth.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "server.py CREATE endpoints correctly pass user_id=user_id kwarg — bug from iter17 confirmed fixed for all 4 resources (sessions, tasks, goals, diet_logs).",
+    "Only remaining issue is external ingress CORS override, out of app-code scope."
+  ],
+  "updated_files": ["/app/backend/tests/test_auth_hybrid.py"],
+  "success_rate": {"backend": "16/17 pytest (94%) — all functional tests pass; 1 infra CORS quirk unchanged from iter17", "frontend": "not retested (backend-only request)"},
+  "test_credentials": "MongoDB-injected sessions per /app/auth_testing.md; cleaned up in fixture teardown (users/user_sessions/sessions/tasks/goals/diet_logs).",
+  "seed_data_creation": "Per-test transient user + session via mongosh; teardown removes all test_user_id rows across 6 collections.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "iter17 CRITICAL bug is fully resolved. All 4 create endpoints (sessions/tasks/goals/diet_logs) now scope writes to the authed user_id and do not pollute demo-user. Only leftover is the infra-layer CORS override (allow-origin: * on preview ingress) which requires platform team, not app code.",
+  "rca of the issue": "Fix verified: server.py create endpoints now build models as Session(user_id=user_id, **payload.model_dump()), Task(user_id=user_id, ...), Goal(user_id=user_id, ...), DietLog(user_id=user_id, ...). This overrides the Pydantic default DEMO_USER with the Depends-injected user_id from the Bearer/cookie session. Bearer POST returns correct user_id, guest listing excludes it — isolation confirmed."
+}

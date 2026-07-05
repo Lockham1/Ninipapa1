@@ -42,6 +42,8 @@ db.users.deleteOne({{user_id: '{user_id}'}});
 db.user_sessions.deleteMany({{user_id: '{user_id}'}});
 db.sessions.deleteMany({{user_id: '{user_id}'}});
 db.tasks.deleteMany({{user_id: '{user_id}'}});
+db.goals.deleteMany({{user_id: '{user_id}'}});
+db.diet_logs.deleteMany({{user_id: '{user_id}'}});
 """
     subprocess.run(["mongosh", "--quiet", "--eval", cleanup_js], capture_output=True)
 
@@ -117,6 +119,43 @@ class TestAuthed:
         r3 = requests.get(f"{API}/sessions")
         assert r3.status_code == 200
         assert not any(s["id"] == created["id"] for s in r3.json())
+
+    def test_create_task_authed_isolated(self, test_session):
+        h = {"Authorization": f"Bearer {test_session['token']}"}
+        payload = {"title": "TEST_authed_task", "description": "x", "priority": "high", "scheduled_date": "2026-01-15"}
+        r = requests.post(f"{API}/tasks", json=payload, headers=h)
+        assert r.status_code == 200, r.text
+        created = r.json()
+        assert created["user_id"] == test_session["user_id"], f"got {created['user_id']}"
+
+        # Not in guest list
+        rg = requests.get(f"{API}/tasks")
+        assert rg.status_code == 200
+        assert not any(t.get("id") == created["id"] for t in rg.json())
+
+    def test_create_goal_authed_isolated(self, test_session):
+        h = {"Authorization": f"Bearer {test_session['token']}"}
+        payload = {"title": "TEST_authed_goal", "description": "y", "target_date": "2026-12-31", "milestones": []}
+        r = requests.post(f"{API}/goals", json=payload, headers=h)
+        assert r.status_code == 200, r.text
+        created = r.json()
+        assert created["user_id"] == test_session["user_id"], f"got {created['user_id']}"
+
+        rg = requests.get(f"{API}/goals")
+        assert rg.status_code == 200
+        assert not any(g.get("id") == created["id"] for g in rg.json())
+
+    def test_create_diet_log_authed_isolated(self, test_session):
+        h = {"Authorization": f"Bearer {test_session['token']}"}
+        payload = {"meal_type": "breakfast", "item": "oats bowl", "food_items": ["oats"], "calories": 300, "protein_g": 10, "carbs_g": 40, "fat_g": 5, "logged_date": "2026-01-15"}
+        r = requests.post(f"{API}/diet/logs", json=payload, headers=h)
+        assert r.status_code == 200, r.text
+        created = r.json()
+        assert created["user_id"] == test_session["user_id"], f"got {created['user_id']}"
+
+        rg = requests.get(f"{API}/diet/logs")
+        assert rg.status_code == 200
+        assert not any(d.get("id") == created["id"] for d in rg.json())
 
     def test_dashboard_stats_authed_scoped(self, test_session):
         r = requests.get(f"{API}/dashboard/stats",
