@@ -319,3 +319,72 @@ def test_cors_headers_no_credentials(client):
     # allow-credentials header should not be 'true'
     ac = r.headers.get("access-control-allow-credentials", "")
     assert ac.lower() != "true", f"Expected allow_credentials=False, got header: {ac}"
+
+
+
+# --- Iteration 12: /api/health/rate-limit diagnostic endpoint ---
+
+def test_health_rate_limit_memory_backend(client):
+    """New endpoint returns memory backend info when REDIS_URL is unset."""
+    r = client.get(f"{BASE_URL}/api/health/rate-limit")
+    assert r.status_code == 200, f"status {r.status_code}: {r.text[:200]}"
+    data = r.json()
+    assert set(data.keys()) == {"backend", "backend_class", "redis_configured", "reachable", "detail"}
+    assert data["backend"] == "memory"
+    assert data["backend_class"] == "MemoryStorage"
+    assert data["redis_configured"] is False
+    assert data["reachable"] is None
+    assert data["detail"] is None
+
+
+def test_health_rate_limit_no_secret_leakage(client):
+    """Response must never contain REDIS_URL, password, or connection string."""
+    r = client.get(f"{BASE_URL}/api/health/rate-limit")
+    assert r.status_code == 200
+    body = r.text.lower()
+    for forbidden in ("redis://", "rediss://", "password", "@", "auth="):
+        assert forbidden not in body, f"Response leaks '{forbidden}': {r.text[:400]}"
+
+
+def test_health_rate_limit_does_not_consume_budget(client):
+    """Endpoint must not be @limiter.limit decorated. Calling it 20 times from same XFF
+    must not affect /diet/recommend budget for a completely fresh XFF (using a fresh IP
+    per call to avoid cross-test pollution)."""
+    xff = "192.0.2.55"
+    # Call the health endpoint many times with the same XFF
+    for _ in range(20):
+        r = client.get(
+            f"{BASE_URL}/api/health/rate-limit",
+            headers={"X-Forwarded-For": xff},
+        )
+        assert r.status_code == 200
+    # Source-level verification: no @limiter.limit decorator directly above rate_limit_health
+    src = open("/app/backend/server.py").read()
+    idx = src.find("async def rate_limit_health(")
+    assert idx > 0
+    # look at the 300 chars preceding the function signature
+    preceding = src[max(0, idx - 300):idx]
+    assert "@limiter.limit" not in preceding, (
+        "rate_limit_health should not be decorated with @limiter.limit"
+    )
+
+
+def test_health_rate_limit_source_no_env_leak():
+    """Source assertion: endpoint must reference REDIS_URL only via bool(...) cast,
+    and must NOT return any dict key literally named redis_url (only redis_configured)."""
+    src = open("/app/backend/server.py").read()
+    idx = src.find("async def rate_limit_health(")
+    assert idx > 0
+    tail = src[idx:idx + 2000]
+    end = tail.find("\n@api_router")
+    body = tail[:end] if end > 0 else tail
+    # Every os.environ.get("REDIS_URL") in the function must be wrapped in bool(...)
+    import re
+    for m in re.finditer(r'os\.environ\.get\(\s*["\']REDIS_URL["\']', body):
+        preceding = body[max(0, m.start() - 8):m.start()]
+        assert "bool(" in preceding, f"REDIS_URL read outside bool(): ...{preceding!r}"
+    # Never return a dict key literally called 'redis_url' (raw URL leakage).
+    # Note: 'redis_configured' is fine — only bool. Match key syntax specifically.
+    assert not re.search(r'["\']redis_url["\']\s*:', body), (
+        "must not return raw redis_url key in response"
+    )

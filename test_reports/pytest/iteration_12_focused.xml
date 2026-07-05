@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="3" skipped="0" tests="8" time="30.172" timestamp="2026-07-05T02:31:28.937984+00:00" hostname="agent-env-dd95b52d-3d1d-4971-98dd-2bd7956eeaec"><testcase classname="tests.backend_test" name="test_diet_recommend_llm" time="0.156"><failure message="AssertionError: got 429: {&quot;error&quot;:&quot;Rate limit exceeded: 5 per 1 hour&quot;}&#10;assert 429 == 200&#10; +  where 429 = &lt;Response [429]&gt;.status_code">backend/tests/backend_test.py:145: in test_diet_recommend_llm
+    assert r.status_code == 200, f"got {r.status_code}: {r.text[:400]}"
+E   AssertionError: got 429: {"error":"Rate limit exceeded: 5 per 1 hour"}
+E   assert 429 == 200
+E    +  where 429 = &lt;Response [429]&gt;.status_code</failure></testcase><testcase classname="tests.backend_test" name="test_a_diet_recommend_happy_path" time="0.098"><failure message="AssertionError: unexpected 429: {&quot;error&quot;:&quot;Rate limit exceeded: 5 per 1 hour&quot;}&#10;assert 429 in (200, 502)&#10; +  where 429 = &lt;Response [429]&gt;.status_code">backend/tests/backend_test.py:171: in test_a_diet_recommend_happy_path
+    assert r.status_code in (200, 502), f"unexpected {r.status_code}: {r.text[:400]}"
+E   AssertionError: unexpected 429: {"error":"Rate limit exceeded: 5 per 1 hour"}
+E   assert 429 in (200, 502)
+E    +  where 429 = &lt;Response [429]&gt;.status_code</failure></testcase><testcase classname="tests.backend_test" name="test_diet_recommend_rate_limit_burst" time="0.136" /><testcase classname="tests.backend_test" name="test_rate_limit_uses_xff_header" time="28.448" /><testcase classname="tests.backend_test" name="test_health_rate_limit_memory_backend" time="0.097" /><testcase classname="tests.backend_test" name="test_health_rate_limit_no_secret_leakage" time="0.165" /><testcase classname="tests.backend_test" name="test_health_rate_limit_does_not_consume_budget" time="0.955" /><testcase classname="tests.backend_test" name="test_health_rate_limit_source_no_env_leak" time="0.001"><failure message="AssertionError: must not return raw REDIS_URL as key/value&#10;assert '&quot;redis_url&quot;' not in 'async def r...ient.close()'&#10;  &#10;  '&quot;redis_url&quot;' is contained here:&#10;    async def rate_limit_health():&#10;        &#10;        storage = getattr(limiter, &quot;_storage&quot;, none) or getattr(limiter, &quot;storage&quot;, none)&#10;        backend_class = type(storage).__name__ if storage is not none else &quot;unknown&quot;&#10;        is_redis = &quot;redis&quot; in backend_class.lower()...&#10;  &#10;  ...Full output truncated (36 lines hidden), use '-vv' to show">backend/tests/backend_test.py:393: in test_health_rate_limit_source_no_env_leak
+    assert '"redis_url"' not in code.lower(), "must not return raw REDIS_URL as key/value"
+E   AssertionError: must not return raw REDIS_URL as key/value
+E   assert '"redis_url"' not in 'async def r...ient.close()'
+E     
+E     '"redis_url"' is contained here:
+E       async def rate_limit_health():
+E           
+E           storage = getattr(limiter, "_storage", none) or getattr(limiter, "storage", none)
+E           backend_class = type(storage).__name__ if storage is not none else "unknown"
+E           is_redis = "redis" in backend_class.lower()...
+E     
+E     ...Full output truncated (36 lines hidden), use '-vv' to show</failure></testcase></testsuite></testsuites>

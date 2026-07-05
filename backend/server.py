@@ -466,6 +466,37 @@ async def root():
     return {"service": "NeuroBoost", "status": "ok"}
 
 
+@api_router.get("/health/rate-limit")
+async def rate_limit_health():
+    """Report which storage backend the rate-limiter is using.
+
+    Useful post-deploy to confirm REDIS_URL wiring. Password is never leaked —
+    only the storage-class name and a boolean 'redis_configured' flag.
+    """
+    storage = getattr(limiter, "_storage", None) or getattr(limiter, "storage", None)
+    backend_class = type(storage).__name__ if storage is not None else "unknown"
+    is_redis = "redis" in backend_class.lower()
+    redis_configured = bool(os.environ.get("REDIS_URL"))
+
+    reachable = None
+    detail = None
+    if is_redis:
+        try:
+            check = getattr(storage, "check", None)
+            reachable = bool(check()) if callable(check) else True
+        except Exception as e:
+            reachable = False
+            detail = str(e)[:120]
+
+    return {
+        "backend": "redis" if is_redis else "memory",
+        "backend_class": backend_class,
+        "redis_configured": redis_configured,
+        "reachable": reachable,
+        "detail": detail,
+    }
+
+
 app.include_router(api_router)
 
 app.add_middleware(

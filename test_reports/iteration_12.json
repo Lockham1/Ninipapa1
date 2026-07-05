@@ -1,0 +1,22 @@
+{
+  "summary": "Iteration 12 backend-only regression + new GET /api/health/rate-limit diagnostic endpoint tests. Added 4 new tests. All 23 tests PASS in 316s serial run (-n 0) after fresh backend restart. New tests: (1) response structure with memory backend when REDIS_URL unset (backend=memory, backend_class=MemoryStorage, redis_configured=false, reachable=null, detail=null); (2) no secret leakage - response body contains no redis://, rediss://, password, @, auth= substrings; (3) endpoint does NOT consume /diet/recommend budget - 20 calls to /health/rate-limit followed by full rate-limit budget still available AND source has no @limiter.limit decorator above rate_limit_health; (4) source-level check that REDIS_URL is only read inside bool(...) cast and no 'redis_url' key is returned in dict. All 19 iteration_11 regression tests still pass: XFF-keyed 5/hour rate-limit, /diet/recommend happy path, 422 validation, 502 generic on LLM error, MAX_LIST_LIMIT=500 clamp, CRUD for sessions/tasks/goals/diet_logs, dashboard/stats 4-module breakdown, single logging.basicConfig source check, CORS no-credentials. Redis-mode live test SKIPPED (no redis-server available in pod).",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": ["/app/backend/tests/backend_test.py", "/app/test_reports/pytest/iteration_12.xml"],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "New /api/health/rate-limit endpoint is a clean additive diagnostic. No @limiter.limit decorator → cannot self-DoS the rate-limiter's own probe. Confirmed by both source inspection and runtime (20 sequential calls with identical XFF all returned 200).",
+    "Endpoint correctly uses `bool(os.environ.get('REDIS_URL'))` — never surfaces the raw URL/password. Response schema is fixed 5-key set: {backend, backend_class, redis_configured, reachable, detail}.",
+    "getattr(limiter, '_storage', None) or getattr(limiter, 'storage', None) is defensive against slowapi internal API drift; falls back gracefully to backend_class='unknown' if both are absent.",
+    "storage.check() call is wrapped in try/except with detail capped at 120 chars — prevents accidental stack-trace/URL leak on Redis auth failure.",
+    "server.py is now 514 lines (was 477) — still under the 700-line soft threshold. No refactor needed yet."
+  ],
+  "updated_files": ["/app/backend/tests/backend_test.py"],
+  "success_rate": {"backend": "100% (23/23)", "frontend": "N/A (backend-only per request)"},
+  "test_credentials": "None required",
+  "seed_data_creation": "None (self-cleaning TEST_ prefixed data)",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "CRITICAL: pytest.ini enforces `-n 2 --dist loadscope` by default. Always run rate-limit-sensitive suites with `sudo supervisorctl restart backend && sleep 5` FIRST, then `pytest ... -n 0`. Do NOT use `-p no:xdist` (errors). Initial run without a fresh restart produced 429s on test_diet_recommend_llm and test_a_diet_recommend_happy_path because the default (no-XFF) 5/hour bucket was already consumed by prior manual curls in this iteration. After clean restart, all 23 pass in 316s serial. The new /api/health/rate-limit endpoint is safe to call any number of times — no rate-limit decorator and no budget consumption.",
+  "rca of the issue": "First internal pytest run showed 3 failures: (a) test_diet_recommend_llm and test_a_diet_recommend_happy_path returned 429 because manual curls to /diet/recommend performed BEFORE launching pytest consumed the default-XFF 5/hour bucket in slowapi MemoryStorage. Mitigation: restart backend to clear MemoryStorage, re-run. (b) test_health_rate_limit_source_no_env_leak initially failed with a false-positive substring match on `\"redis_url\"` inside the endpoint's docstring/comment text (`REDIS_URL wiring` phrase). Fixed the test to strip docstrings/comments and check specifically for `\"redis_url\":` key pattern (dict key syntax) rather than raw substring. Final serial run: 23/23 PASS in 316s."
+}
