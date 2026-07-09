@@ -365,16 +365,27 @@ async def diet_recommend(request: Request, req: RecommendationRequest, user_id: 
     if not api_key:
         raise HTTPException(500, "LLM key not configured")
 
+    # Enrich with actual log data — Claude should know what the user is already taking
+    # so it can avoid duplicates and suggest complementary items.
+    log_docs = await db.diet_logs.find(
+        {"user_id": user_id}, {"_id": 0}
+    ).sort("created_at", -1).to_list(30)
+    logged_supplements = list({d["item"][:60] for d in log_docs if d.get("type") == "supplement"})
+    logged_foods = list({d["item"][:60] for d in log_docs if d.get("type") == "food"})
+
     # Truncate every user-provided string to bound prompt tokens.
     def clip(items, cap=60):
         return [str(x)[:cap] for x in items]
+
+    merged_supplements = list({*clip(req.current_supplements), *logged_supplements})[:25]
 
     safe = {
         "age": req.age,
         "gender": req.gender[:40],
         "goals": clip(req.goals),
         "dietary_restrictions": clip(req.dietary_restrictions),
-        "current_supplements": clip(req.current_supplements),
+        "current_supplements": merged_supplements,
+        "recently_logged_foods": logged_foods[:15],
         "sleep_hours": req.sleep_hours,
         "activity_level": req.activity_level,
     }
@@ -382,6 +393,11 @@ async def diet_recommend(request: Request, req: RecommendationRequest, user_id: 
     system = (
         "You are a licensed clinical nutritionist and cognitive-neuroscience researcher. "
         "Generate practical, evidence-informed brain-boosting recommendations. "
+        "The user's `current_supplements` list contains BOTH what they typed and what "
+        "they have logged in their intake tracker — do NOT re-recommend anything already "
+        "in that list; instead suggest complementary items or improved dosages. "
+        "The `recently_logged_foods` list shows dietary patterns — bias suggestions to "
+        "fill gaps. "
         "Return STRICTLY valid JSON matching this schema (no markdown, no code fences): "
         '{"summary": str, "foods": [{"name": str, "reason": str, "serving": str}], '
         '"supplements": [{"name": str, "dosage": str, "reason": str, "timing": str}], '

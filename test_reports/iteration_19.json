@@ -1,0 +1,36 @@
+{
+  "summary": "Iteration 19 — Diet log add-visibility + Claude merge verification. Backend: 4/4 pytest pass on /api/diet/logs CRUD, /api/diet/recommend schema, /diet/recommend/latest persistence, and validation. Verified LLM merge indirectly via Claude's returned summary text which explicitly names logged supplements ('Your current regimen includes Omega-3, Magnesium Glycinate, and Bacopa Monnieri') even though the caller only passed current_supplements=['TEST_CustomOne'] — proves server.py:380 merge into `safe.current_supplements` reaches the LLM prompt. Frontend: rec-current-logged chip strip and rec-current auto-fill both WORK (chips show 'Bacopa Monnieri, 1 LEMON, Magnesium Glycinate, Omega-3'; input auto-populates comma-separated). Log delete regression works and removes chip. However, the Baseline calibration modal (Radix Dialog) overlays /diet on page load and body scroll-lock; the freshly-added row landed at y=824 vs viewport height=800 — scrollIntoView({block:'center'}) did not reveal it because dialog scroll-lock blocked window scroll. Toast text using `${item} logged` is present in code (Diet.jsx:427) but modal shadowed DOM capture. Ring-highlight class add/remove logic works (removed after 1.8s confirmed).",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/diet/recommend", "issue": "Persisted db.diet_recs.request stores raw req.model_dump() (unmerged, only 'TEST_CustomOne'), NOT the merged `safe` payload. Review request suggested checking persisted request for merge validation — this path is not actually verifiable via db.diet_recs. Merge is verifiable only via LLM output text. Consider persisting `safe` as `payload_sent` alongside `request` for auditability."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Diet page / Baseline modal", "issue": "Baseline calibration Dialog auto-opens on /diet visit and blocks scrollIntoView from bringing the newly-added log-row into viewport (Radix Dialog body-scroll-lock). Newly-added row was found at y=824 with vp_h=800 → still below fold, defeating the primary UX fix. Also intercepts subsequent add/delete clicks on the log form. Repro: fresh guest session → /diet → modal appears → add fails to scroll new row into view.", "selector": "[data-testid='diet-page'] + Radix dialog overlay", "priority": "HIGH"}
+    ],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_diet_merge.py",
+    "/app/test_reports/pytest/iter19_diet.xml"
+  ],
+  "action_items": [
+    "Suppress / defer the Baseline calibration modal on /diet route (or do not auto-open it when the user navigates directly to /diet). Currently it blocks the scroll-into-view UX fix that was the whole point of this ticket.",
+    "Optionally persist the merged `safe` payload into db.diet_recs (e.g., as `llm_payload`) so QA/analytics can verify the merge happened without inspecting LLM output text."
+  ],
+  "critical_code_review_comments": [
+    "Diet.jsx:430 requestAnimationFrame + scrollIntoView is correct, but when a Radix Dialog is open with modal=true it scroll-locks body → the fix silently no-ops. Consider closing/hiding baseline modal on /diet or using element.focus() + a fixed toast that shows the log summary.",
+    "server.py:446 persists `req.model_dump()` (raw) — not the merged `safe`. Fine for audit-of-user-input, but misaligned with the review request's validation instruction. Non-critical."
+  ],
+  "updated_files": ["/app/backend/tests/test_diet_merge.py"],
+  "success_rate": {"backend": "4/4 pytest (100%)", "frontend": "chip-strip + auto-fill + toast code path OK; scroll-into-view fix defeated by baseline modal overlay"},
+  "test_credentials": "None (guest/demo-user flow used)",
+  "seed_data_creation": "Transient TEST_Omega-3 / TEST_Magnesium Glycinate / TEST_Blueberries diet_logs in module-scope fixture; teardown deletes them. Left in place: existing 'Bacopa Monnieri', '1 LEMON', 'Magnesium Glycinate', 'Omega-3' entries for demo-user (already in DB).",
+  "retest_needed": true,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Backend merge is proven working via Claude's echo of logged items in the summary — no need to re-run recommend (rate-limited 5/hour). Frontend chip strip + auto-fill work. Primary UX fix (scroll new row into view + ring highlight) is functionally implemented but defeated by the Baseline calibration modal that opens on /diet for guest users. Main agent should either dismiss the baseline modal before running the scroll or not auto-open it on /diet.",
+  "rca of the issue": "Baseline calibration Dialog (Radix modal) auto-opens on /diet for demo-user because seed baseline is not marked complete. Radix Dialog sets `overflow:hidden` on body and captures focus/scroll, so requestAnimationFrame → scrollIntoView on the new log-row cannot move the viewport. The new row (y=824) remains below the fold height (800). Fix code IS correct in Diet.jsx:430-440; only the overlay defeats it. Reproduction: hard-reload /diet as guest → wait for modal → add Bacopa → row appended but not centered."
+}

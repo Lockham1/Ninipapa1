@@ -27,7 +27,7 @@ function todayIso() {
     return new Date().toISOString().slice(0, 10);
 }
 
-function RecommendationPanel({ latest, onGenerated }) {
+function RecommendationPanel({ latest, onGenerated, currentLogs = [] }) {
     const [form, setForm] = useState({
         age: 30,
         gender: "unspecified",
@@ -38,6 +38,20 @@ function RecommendationPanel({ latest, onGenerated }) {
         activity_level: "moderate",
     });
     const [loading, setLoading] = useState(false);
+
+    // Auto-populate current_supplements from the intake log the FIRST time we
+    // receive logs (user can still edit).
+    useEffect(() => {
+        if (!currentLogs.length) return;
+        const auto = Array.from(
+            new Set(
+                currentLogs
+                    .filter((l) => l.type === "supplement")
+                    .map((l) => l.item),
+            ),
+        ).join(", ");
+        setForm((f) => (f.current_supplements ? f : { ...f, current_supplements: auto }));
+    }, [currentLogs.length]);
 
     const toggleGoal = (g) => {
         setForm((f) => ({
@@ -225,6 +239,27 @@ function RecommendationPanel({ latest, onGenerated }) {
                             })
                         }
                     />
+                    {currentLogs.length > 0 && (
+                        <div
+                            data-testid="rec-current-logged"
+                            className="mt-2 flex flex-wrap gap-1"
+                        >
+                            <span className="text-xs text-muted-foreground mr-1">
+                                From your log:
+                            </span>
+                            {Array.from(
+                                new Set(currentLogs.map((l) => l.item)),
+                            ).map((it) => (
+                                <Badge
+                                    key={it}
+                                    variant="secondary"
+                                    className="text-[10px]"
+                                >
+                                    {it}
+                                </Badge>
+                            ))}
+                        </div>
+                    )}
                 </div>
 
                 <Button
@@ -357,7 +392,7 @@ function RecommendationPanel({ latest, onGenerated }) {
     );
 }
 
-function LogPanel() {
+function LogPanel({ onChange }) {
     const [logs, setLogs] = useState([]);
     const [item, setItem] = useState("");
     const [type, setType] = useState("supplement");
@@ -368,7 +403,8 @@ function LogPanel() {
     const load = useCallback(async () => {
         const r = await api.get("/diet/logs");
         setLogs(r.data);
-    }, []);
+        onChange?.(r.data);
+    }, [onChange]);
 
     useEffect(() => {
         load();
@@ -377,18 +413,34 @@ function LogPanel() {
     const add = async (e) => {
         e.preventDefault();
         if (!item.trim()) return;
-        await api.post("/diet/logs", {
-            item: item.trim(),
-            type,
-            dosage,
-            logged_date: date,
-            notes,
-        });
-        setItem("");
-        setDosage("");
-        setNotes("");
-        toast.success("Logged");
-        load();
+        try {
+            const r = await api.post("/diet/logs", {
+                item: item.trim(),
+                type,
+                dosage,
+                logged_date: date,
+                notes,
+            });
+            setItem("");
+            setDosage("");
+            setNotes("");
+            toast.success(`${r.data.item} logged`);
+            await load();
+            // Bring the freshly-added row into view so users see confirmation.
+            requestAnimationFrame(() => {
+                const el = document.querySelector(`[data-testid="log-row-${r.data.id}"]`);
+                if (el) {
+                    el.scrollIntoView({ behavior: "smooth", block: "center" });
+                    el.classList.add("ring-2", "ring-primary", "ring-offset-2");
+                    setTimeout(
+                        () => el.classList.remove("ring-2", "ring-primary", "ring-offset-2"),
+                        1800,
+                    );
+                }
+            });
+        } catch (err) {
+            toast.error("Could not log intake. Try again.");
+        }
     };
 
     const remove = async (l) => {
@@ -492,11 +544,13 @@ function LogPanel() {
 
 export default function Diet() {
     const [latest, setLatest] = useState(null);
+    const [logs, setLogs] = useState([]);
 
     useEffect(() => {
         api.get("/diet/recommend/latest").then((r) => {
             if (r.data && r.data.response) setLatest(r.data);
         });
+        api.get("/diet/logs").then((r) => setLogs(r.data)).catch(() => {});
     }, []);
 
     return (
@@ -515,9 +569,10 @@ export default function Diet() {
             <RecommendationPanel
                 latest={latest}
                 onGenerated={(data) => setLatest({ response: data })}
+                currentLogs={logs}
             />
 
-            <LogPanel />
+            <LogPanel onChange={setLogs} />
         </div>
     );
 }
